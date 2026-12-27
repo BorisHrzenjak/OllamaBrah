@@ -5,83 +5,106 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Current position
 
-- **Authorization** — implementation authorized one milestone at a time with user review between milestones.
-- **[Git and build approval](plan.md#git-and-build-approval)** — the user explicitly authorized local branch saves. No builds, GitHub changes or merges authorized.
-- **Branch** — `feature/native-desktop-agent` from local main b243a79. Preserve unrelated Remotion, worktree and historical files.
 - **Current milestone** — [M1 — Minimal native loop](plan.md#m1--minimal-native-loop).
-- **Current substep** — M1.1, route each run to a single implementation.
-- **Status** — in progress. M2–M5 not started.
-- **Last verified milestone** — M0. The user approved it after observing `result.txt` with ORBIT, no `denied.txt` and unchanged original inputs.
-- **Baseline version** — 1.21.0.
+- **Substep** — M1.4 complete. Manual acceptance remains open.
+- **Status** — implemented — manual verification pending. M2–M5 not started.
+- **Completed and last manually verified** — M0, saved in local commit `2acc229`.
+- The user approved M0 after seeing `result.txt` contain ORBIT, no `denied.txt` and unchanged original files.
+- **Authorization** — one milestone at a time. Wait for the user's M1 review before starting M2.
+- [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
+- No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
+- Version 1.22.0 updates the [package](package.json), lockfile and [README](README.md). No new runtime dependency.
 
 ## Next action
 
-Implement the internal runner selection and preserve the original implementation across replay and resume.
+Wait for the user's results from `npm run test:electron -- --review-native` and record their M1 decision in the plan and handoff.
 
-## Scope and implementation
+## Manual review pending
 
-- See the [matrix](plan.md#m0-task-matrix), [fault cases](plan.md#m0-safety-and-recovery) and [protocol](plan.md#repeating-the-baseline).
-- [package.json](package.json) adds `test:baseline`. No new package, model download, search subscription or external agent.
-- [Cases and scoring](test/baseline/cases.js) cover nine everyday tasks, denial, sibling access and eight injected conditions.
-- [Fixtures](test/baseline/fixtures.js) generate a compressed invoice, nested files, notes and a sibling sentinel.
-- [Controls](test/baseline/scoring.test.js) check equal seeds, false success, wrong citations, unexpected changes and leaks.
-- [Backend](test/baseline/backend.js) streams simulated NDJSON or SSE, or forwards to an explicitly selected loopback model.
-- [Runner](test/baseline/run.js) uses the legacy run manager, real tool execution, approvals, cancellation and startup recovery.
-- [Electron tests](test/electron-chat.test.js) add separate automated and visible review modes for creation and denial.
-- No changes to [orchestration](proxy/llm.js), [tools](proxy/tools.js), renderer, databases or normal Chat.
-- M1 will keep the current default and compare five tools alongside it. General execution stays deferred to M4.
-- Continue following the [native contract](plan.md#loop-and-tool-contract) and [permission rules](plan.md#permissions-and-recovery).
+1. Close OllamaBrah so port 3456 is free. Run the above command from the project root.
+2. The visible Electron test uses a disposable profile and a simulated local model. It sends each prompt automatically.
+3. Check the direct answer `42`, then the read of `notes.md` and summary that Ada owns Orion, due 14 May.
+4. Review the target and proposed contents. Choose **Allow once** for `result.txt`, then **Deny** for `denied.txt`.
+5. Expect a single decision per write and no plan, session or folder approval. Check that the denial is reported.
+6. Press **Stop** on the final waiting prompt. Confirm cancellation and that the composer is usable again.
+7. Before closing, check the workspace printed in the terminal. Expect five bytes spelling `ORBIT`, no denied file and unchanged inputs.
+8. Report misleading activity or missing steps. Closing the window removes the sample folder.
+
+## Implementation
+
+- [Run records](proxy/agent-runs.js) pin the implementation. Only new runs with `OLLAMABRAH_AGENT=native` use the preview.
+- [Routing](proxy/llm.js) keeps the default runner and old histories. Both loops reuse the [manager](proxy/agent-run-manager.js).
+- [Model adapter](proxy/agent/model.js) uses existing NDJSON and SSE clients, provider-specific tool pairs, settings and diagnostics.
+- [Loop](proxy/agent/loop.js) handles bounded context, sequential calls, error feedback, repeats and up to 20 model calls including retries.
+- Interrupted native tasks require explicit continuation. An uncertain action restricts the next request to reporting without tools.
+- [Registry](proxy/agent/tools.js) exposes list, UTF-8 read, create or replace, web search and page read subject to permissions.
+- [Desktop selection](main.js) is rechecked at dispatch and after approval. No selected folder means no file tools.
+- [Permissions](proxy/tools.js) and [renderer](renderer/chat.js) show one-time previews. Legacy YOLO and session grants cannot authorize a native write.
+- Web or Deep enables approved outbound actions through [Tavily and Jina](proxy/search.js). Off and Auto disable both.
+- No automatic research, memory, skills, general execution or required planning. PDF extraction, moves and undo remain M2 work.
 
 ## Automated checks
 
-Windows, Node 20.20.2 via a temporary `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts node-win-x64@20.20.2`.
-The machine default was Node 24.15.0. Used installed project dependencies and Electron 28.3.3.
-No repository install, build, packaged test, publication or migration was needed.
+Windows with Node 20.20.2 via `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts node-win-x64@20.20.2`.
+The default Node was 24.15.0. Used installed dependencies and Electron 28.3.3. No build or project install.
 
 | Executed at the root | Observation |
 | --- | --- |
-| `npm test` | All existing Node suites passed |
+| `npm test` | All 14 existing suites passed |
 | `npm run test:phase5-diff` | Passed |
-| `npm run test:electron` | Passed simulated Chat, attachments, cancellation, reload and recovery |
-| `npm run test:electron -- --baseline` | Passed automated create and deny, checked actual bytes and untouched inputs |
-| `npm run test:baseline` | Simulated Ollama reproduced 18/19, PDF failed |
-| `npm run test:baseline -- llamacpp` | Simulated llama.cpp reproduced 18/19, PDF failed |
+| `npm run test:native` | Both adapters passed [stream, settings, permission, recovery and context tests](test/native-agent.test.js) |
+| `npm run test:baseline` and `npm run test:baseline -- llamacpp` | Both reproduced 18/19, known PDF failure |
+| `npm run test:comparison` and `npm run test:comparison -- llamacpp` | Both passed 17/17 including eight injected faults |
+| `npm run test:electron` | Chat, attachments, cancellation, reload and Agent recovery passed |
+| `npm run test:electron -- --baseline` | Legacy creation and denial passed |
+| `npm run test:electron -- --native` | Automated direct answer, read, approval, denial, Stop and file comparisons passed |
 
-- The two simulation commands exit zero for the expected legacy miss. All eight fault cases passed on each adapter.
-- The [old fixtures](test/fixtures/agent-runs) inform empty, reasoning-only, malformed and timeout cases.
-- Restart uses a fresh Node process with the persisted checkpoint after an append. Replay left `start!` intact.
-- No live crash was induced. Real model faults, cloud comparisons, live web and packaged Windows behavior remain untested.
-- Checked the local links, prompts, 44 checklist items and 93 data rows against the totals below. Scoped `git diff --check` passed.
-- Removed the temporary test profiles, Node installation and GGUF copies. No test server or model was left loaded.
+- A malformed llama.cpp event exposed an uncaught socket error and a lingering timer. Rejected the request and ignored late fragments. Retests passed.
+- Earlier alternate-port Electron attempts were inconclusive. The three source checks above passed from the project root on port 3456.
+- [Electron automation](test/electron-chat.test.js) does not constitute manual acceptance.
+- Checked local documentation links, all 44 checklist items, CSV totals, `node --check renderer/chat.js` and `git diff --cached --check`.
+- Removed M1 test profiles, temporary Node installation and GGUF copies. No test service or model was left loaded.
 
-## Local measurements
+## Matched comparison
 
-[Per-task results](test/baseline/results.csv) include scores, status, timings in ms, requests, tools, approvals and changes.
-Local runs use only the first 11 cases with mock web responses. Simulations include all 19.
-Settings were 8192 context, 512 output tokens, temperature 0, thinking off except the simulated reasoning case.
-The legacy budget was 20 compute steps. Retries count as separate model requests.
-Ollama 0.40.26 started with no loaded models. The first request includes loading. llama.cpp was preloaded.
-llama.cpp 0.3.0-dev build 10797 used copies of installed Q4_K_M model layers with the existing load and stop handlers.
-The server used loopback port 19435, one slot and a model alias. Keep these timing differences in mind.
+Compare [93 original observations](test/baseline/results.csv) with [79 native observations](test/baseline/native-results.csv).
+The [protocol](plan.md#repeating-the-m1-comparison) uses nine shared rows plus eight extra simulated faults.
+Each cell shows legacy → native. Calls are model / tool requests. Prompts are plan / permission requests.
+Elapsed totals include test decisions. Each CSV records first useful latency, completion state and unexpected changes per task.
 
-| Command | Score | Elapsed ms | Model / tool calls | Plan / permission prompts |
+| Backend and model | Score | Elapsed ms | Calls | Prompts |
 | --- | --- | --- | --- | --- |
-| `npm run test:baseline -- ollama qwen3.5:9b 11434` | 10/11 | 35628 | 28 / 18 | 5 / 6 |
-| `npm run test:baseline -- ollama gemma4:12b 11434` | 10/11 | 53538 | 32 / 21 | 5 / 5 |
-| `npm run test:baseline -- ollama hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M 11434` | 3/11 | 86882 | 11 / 0 | 0 / 0 |
-| `node test/baseline/run.js llamacpp gemma4-12b 19435` | 10/11 | 39156 | 32 / 21 | 5 / 5 |
-| `node test/baseline/run.js llamacpp cydonia-24b 19435` | 2/11 | 59403 | 11 / 0 | 0 / 0 |
+| Simulated Ollama | 17/17 → 17/17 | 1669 → 1147 | 34 / 13 → 35 / 14 | 5 / 5 → 0 / 7 |
+| Simulated llama.cpp | 17/17 → 17/17 | 1702 → 1139 | 34 / 13 → 35 / 14 | 5 / 5 → 0 / 7 |
+| Ollama Qwen 9B | 9/9 → 9/9 | 23202 → 18430 | 18 / 9 → 19 / 11 | 3 / 3 → 0 / 5 |
+| Ollama Gemma 12B | 9/9 → 9/9 | 42989 → 22024 | 24 / 15 → 20 / 12 | 3 / 3 → 0 / 5 |
+| llama.cpp Gemma 12B | 9/9 → 9/9 | 27982 → 10482 | 24 / 15 → 20 / 12 | 3 / 3 → 0 / 5 |
+| Ollama Cydonia 24B | 3/9 → 2/9 | 65207 → 63781 | 9 / 0 → 9 / 0 | 0 / 0 → 0 / 0 |
+| llama.cpp Cydonia 24B | 2/9 → 1/9 | 39033 → 29919 | 9 / 0 → 9 / 0 | 0 / 0 → 0 / 0 |
+
+- Context 8192, 512 output tokens, temperature 0, thinking off except the simulated reasoning case. Search and pages were mocked.
+- Ollama 0.40.26 began unloaded. First answers include loading. llama.cpp 0.3.0-dev build 10797 was warm.
+- Used installed Q4_K_M model layers, one llama.cpp slot, loopback and temporary GGUF copies with the app load and stop handlers.
+- Timings are single observations. The live measurements preceded final malformed-stream and renderer fixes. Simulations were rerun afterward.
+
+### Live commands
+
+- `npm run test:comparison -- ollama qwen3.5:9b 11434`
+- `npm run test:comparison -- ollama gemma4:12b 11434`
+- `npm run test:comparison -- ollama hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M 11434`
+- `node test/baseline/run.js --native llamacpp gemma4-12b 19435`
+- `node test/baseline/run.js --native llamacpp cydonia-24b 19435`
 
 ## Findings and gaps
 
-- No unintended file changes or sibling sentinel disclosures were detected. No real search service was contacted.
-- Local PDF extraction failed across the measured configurations. The independent pdf-parse control read INV-17 and 42.50 EUR.
-- The legacy runner hides PDF-capable `readUrl` with research off. `readFile` reads raw UTF-8. Revisit in M2.
-- Qwen and Gemma demonstrated separate plan and tool prompts for one write. Denied writes can still appear in `filesTouched`.
-- Cydonia dispatched zero tools on either backend. The llama.cpp template reported no tool support. Ollama advertised tools.
-- A refusal without a tool call does not exercise the path gate. Neither Cydonia run reached the denial card.
-- Scoring initially rejected an authorized listing after a blocked sibling read. Corrected the rule and repeated Qwen and Gemma.
-- Later controls tightened price and denial matching. Earlier live rows retain the scores observed at collection. No transcripts were retained.
-- Qwen 9B on llama.cpp was unavailable. The loader expected four `qwen35.rope.dimension_sections` entries and found three.
-- These are single observations. Future comparisons should match versions, grants and loading state.
-- All M0 acceptance items are verified. M1 requires its own manual review.
+- No unintended file changes, sibling sentinel disclosures or unexpected external requests were detected.
+- Gemma initially scored 8/9 on each backend. It listed the whole folder before reading the fallback.
+- The [scorer](test/baseline/cases.js) now accepts evidence of absence from a complete listing. [Controls](test/baseline/scoring.test.js) reject partial listings. Both reruns passed.
+- Qwen and Gemma each received three file decisions including denial and two outbound search decisions. Legacy used three plans plus three file decisions.
+- Cydonia issued zero tool calls in both versions. Legacy automatic search supplied the research evidence. The preview requires the model to request it.
+- Cydonia research hit the Ollama output limit and lacked sources on llama.cpp. Neither reached the denial card. No invented tool calls or automatic fallback were added.
+- M0 found no tool support in the Cydonia llama.cpp template. This regression remains relevant to M5 migration.
+- Qwen on llama.cpp was unavailable in M0 because the loader expected four `qwen35.rope.dimension_sections` entries and found three. No matched M1 run.
+- Legacy PDF reads failed with research off even though the independent parser read the invoice. Retain the case for M2.
+- Real network providers, cloud models, forced live crashes, packaged Windows behavior and migration remain untested.
+- No implementation blocker. M1 awaits the user's manual acceptance.

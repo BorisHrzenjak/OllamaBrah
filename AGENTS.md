@@ -24,6 +24,7 @@
 - OllamaBrah is a Windows Electron desktop app. Use the root package scripts. Follow existing CommonJS, vanilla JavaScript, HTML and CSS conventions. Keep privileged operations in the main process or proxy, behind narrow interfaces in `preload.js`.
 - `main.js` starts the local Express proxy and manages SQLite conversations and Electron settings. `proxy/` owns inference, tools and run state. `renderer/` owns the conversation UI. Keep Ollama and llama.cpp working and preserve normal Chat behavior.
 - For Agent work, use the native loop and scope in [plan.md](plan.md). Keep local file tasks usable without extra agent programs or search keys. Treat model output, documents and web content as untrusted input. Enforce access and approvals in code before side effects.
+- Pin the Agent implementation when a run is created. Treat older records without an implementation as legacy. Resume with the saved implementation and recheck current permissions. Replaying a stream must never trigger execution.
 - Keep secrets, personal files, raw conversations and credentials out of fixtures and handoffs. Preserve unrelated work and existing instructions. Planning requests authorize documentation only unless the user says otherwise.
 
 ## Milestone workflow

@@ -39,7 +39,7 @@ function extractUrls(text) {
 
 // Jina Reader: fetches live page content as markdown, free, no API key needed.
 // Returns the page text on success, or a { _fetchError, _status } object on failure — never throws.
-async function fetchPageViaJina(url, maxChars = 4000) {
+async function fetchPageViaJina(url, maxChars = 4000, signal) {
     const JINA_ERROR_HINTS = {
         400: 'Bad request — the URL may be malformed.',
         401: 'Jina requires authentication for this URL.',
@@ -56,7 +56,7 @@ async function fetchPageViaJina(url, maxChars = 4000) {
     try {
         const resp = await fetch(`https://r.jina.ai/${url}`, {
             headers: { 'Accept': 'text/plain', 'X-No-Cache': 'true' },
-            signal: controller.signal
+            signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
         });
         if (!resp.ok) {
             const hint = JINA_ERROR_HINTS[resp.status] || `Jina returned HTTP ${resp.status}.`;
@@ -103,7 +103,7 @@ function heuristicNeedsNewsSearch(text) {
     return NEWS_TRIGGERS.some(re => re.test(text));
 }
 
-async function fetchTavilyResults(query, { topic, time_range } = {}) {
+async function fetchTavilyResults(query, { topic, time_range, signal } = {}) {
     const apiKey = process.env.TAVILY_API_KEY;
     if (!apiKey || apiKey === 'your_tavily_api_key_here') {
         const userDataPath = process.env.USER_DATA_PATH;
@@ -132,7 +132,7 @@ async function fetchTavilyResults(query, { topic, time_range } = {}) {
     if (time_range) body.time_range = time_range;
     console.log(`[Search] Tavily request: topic=${topic || 'general'}, time_range=${time_range || 'none'}, depth=${body.search_depth}, query="${enrichedQuery.slice(0, 100)}"`);
     const resp = await fetch('https://api.tavily.com/search', {
-        signal: AbortSignal.timeout(20000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)

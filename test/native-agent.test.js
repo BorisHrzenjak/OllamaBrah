@@ -1,0 +1,261 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { PassThrough } = require('node:stream');
+const { setTimeout: delay } = require('node:timers/promises');
+const { seed, snapshot } = require('./baseline/fixtures');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-native-'));
+const samples = path.join(root, 'samples');
+const workspace = seed(samples);
+const file = name => path.join(workspace, name);
+Object.assign(process.env, {
+    OLLAMABRAH_AGENT: 'native', USER_DATA_PATH: path.join(root, 'profile'),
+    MEMORY_DIR: path.join(root, 'memory'), SKILLS_DIR: path.join(root, 'skills'),
+    LLAMACPP_MODELS_DIR: path.join(root, 'models'), LLAMACPP_CTX_SIZE: '8192',
+    AGENT_ALLOWED_DIRS: workspace, TAVILY_API_KEY: '', AGENT_AUTO_RESUME_INTERRUPTED_RUNS: '0',
+});
+
+const requests = [];
+let responses = [];
+const server = http.createServer(async (req, res) => {
+    if (req.url === '/api/tags') return res.end('{"models":[]}');
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) body += chunk;
+    requests.push(JSON.parse(body));
+    const reply = responses.shift();
+    if (!reply) return res.writeHead(500).end('Unexpected extra request');
+    const cpp = req.url === '/v1/chat/completions';
+    const send = obj => res.write(cpp ? 'data: ' + JSON.stringify(obj) + '\n\n' : JSON.stringify(obj) + '\n');
+    if (reply.stall) return;
+    if (reply.bad) return res.end(cpp ? 'data: {bad}\n\n' : '{bad}\n');
+    if (reply.invalidBatch) {
+        const tool_calls = [{ index: 999999, function: { name: 'list_files', arguments: {} } }];
+        send(cpp ? { choices: [{ delta: { tool_calls }, finish_reason: 'tool_calls' }] }
+            : { message: { tool_calls }, done: true });
+        return res.end(cpp ? 'data: [DONE]\n\n' : '');
+    }
+    const calls = reply.calls || [];
+    const content = reply.content || '';
+    const reason = reply.reason || (calls.length ? 'tool_calls' : 'stop');
+    if (cpp) {
+        const tool_calls = calls.map(({ name, args }, index) => ({
+            index, id: 'provider_' + index, type: 'function',
+            function: { name, arguments: JSON.stringify(args).slice(0, 5) },
+        }));
+        send({ choices: [{ delta: { content, tool_calls } }] });
+        await delay(3);
+        if (calls.length) send({ choices: [{ delta: { tool_calls: calls.map(({ args }, index) => ({
+            index, function: { arguments: JSON.stringify(args).slice(5) },
+        })) } }] });
+        send({ choices: [{ delta: {}, finish_reason: reason }] });
+        res.end(reply.cut ? '' : 'data: [DONE]\n\n');
+    } else {
+        const message = { content, tool_calls: calls.map(({ name, args }) => ({ function: { name, arguments: args } })) };
+        const data = Buffer.from(JSON.stringify({ message, done: false }) + '\n');
+        const split = Math.max(12, data.indexOf(Buffer.from('é')) + 1);
+        res.write(data.subarray(0, split));
+        await delay(3);
+        res.write(data.subarray(split));
+        if (!reply.cut) send({ done: true, done_reason: reason });
+        res.end();
+    }
+});
+
+const answer = { content: 'Finished.' };
+const write = (path, content) => ({ name: 'write_file', args: { path, content } });
+const read = path => ({ name: 'read_file', args: { path } });
+async function until(test) {
+    for (let i = 0; i < 500; i++) {
+        const value = test();
+        if (value) return value;
+        await delay(5);
+    }
+    throw new Error('Timed out waiting for ' + test);
+}
+
+async function exercise() {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    process.env.OLLAMA_API_BASE_URL = 'http://127.0.0.1:' + server.address().port;
+    process.env.LLAMACPP_PORT = String(server.address().port);
+    const { handleAgentRunResume } = require('../proxy/llm');
+    const manager = require('../proxy/agent-run-manager');
+    const { readRunEvents, updateRun } = require('../proxy/agent-runs');
+    const { fitContext } = require('../proxy/agent/loop');
+    const tools = require('../proxy/tools');
+    const native = require('../proxy/agent/tools');
+    const events = (id, type) => readRunEvents(id).filter(e => e.type === type);
+    const grant = (id, approved) => {
+        const res = { json: result => assert(result.ok) };
+        tools.handleAgentPermission({ body: { id, approved } }, res);
+    };
+    const pending = id => until(() => manager.getRun(id).pendingPermission);
+    const finish = async id => {
+        await until(() => !manager.isRunActive(id));
+        assert.equal(responses.length, 0);
+        assert.equal(events(id, 'done').length, 1);
+        assert.equal(tools.pendingPermissions.size, 0);
+        return manager.getRun(id);
+    };
+    const resume = (id, extra = {}) => handleAgentRunResume({ params: { id }, body: extra },
+        { status(n) { assert.equal(n, 202); return this; }, json(r) { assert(r.ok); } });
+    for (const backend of ['ollama', 'llamacpp']) {
+        const cpp = backend === 'llamacpp';
+        const start = (script, extra = {}) => {
+            requests.length = 0;
+            responses = [...script];
+            return manager.startAgentRun({
+                backend, model: 'qwen3:fixture', workspaceRoot: workspace,
+                messages: [{ role: 'user', content: 'Use only the test workspace.' }],
+                conversationId: 'original', options: { num_ctx: 8192, temperature: 0.13, seed: 33, num_predict: 444 },
+                think: true, yoloMode: true, sessionPermissionGrants: ['write_file'],
+                _researchPolicy: 'auto', _memoryPolicy: 'inject_and_extract', _skillHint: 'unused hint', ...extra,
+            }).id;
+        };
+
+        const target = backend + '.txt';
+        const id = start([{ calls: [write(target, 'café'), read(target)] }, answer]);
+        const card = await pending(id);
+        assert.equal(card.args.content, 'café');
+        assert.match(card.args.diff, /\+café/);
+        assert(!fs.existsSync(file(target)));
+        assert.equal(events(id, 'tool_call').length, 1);
+        assert.equal(events(id, 'plan_request').length, 0);
+        assert(events(id, 'permission_request')[0].onceOnly);
+        tools.handleAgentPermission({ body: { id: card.id, approved: true, scope: 'session' } },
+            { status(n) { assert.equal(n, 400); return this; }, json() {} });
+        assert(tools.pendingPermissions.has(card.id));
+        grant(card.id, true);
+        const run = await finish(id);
+        assert.equal(run.status, 'completed');
+        assert.equal(run.conversationId, 'original');
+        assert.equal(run.maxComputeSteps, 20);
+        assert.equal(run.autoResumeOnRestart, false);
+        assert.deepEqual(run.filesTouched, [file(target)]);
+        assert.equal(fs.readFileSync(file(target), 'utf8'), 'café');
+        assert.deepEqual(requests[0].tools.map(t => t.function.name), ['list_files', 'read_file', 'write_file']);
+        assert(!JSON.stringify(requests).includes('unused hint'));
+        for (const r of requests) {
+            assert.equal(r.model, 'qwen3:fixture');
+            assert.equal(cpp ? r.chat_template_kwargs.enable_thinking : r.think, true);
+            assert.equal((cpp ? r : r.options).temperature, 0.13);
+            assert.equal((cpp ? r : r.options).seed, 33);
+            assert.equal(cpp ? r.max_tokens : r.options.num_predict, 444);
+        }
+        const [assistant, first, second] = requests[1].messages.slice(-3);
+        assert.equal(assistant.tool_calls.length, 2);
+        assert.match(second.content, /café/);
+        assert.deepEqual([first, second].map(r => cpp ? r.tool_call_id : r.tool_name),
+            cpp ? ['provider_0', 'provider_1'] : ['write_file', 'read_file']);
+        const replay = new PassThrough();
+        replay.setHeader = () => {};
+        manager.attachRunStream(id, replay);
+        assert(replay.read().toString().includes('Finished.'));
+        assert.equal(requests.length, 2);
+        assert.equal(events(id, 'permission_request').length, 1);
+
+        const before = snapshot(samples);
+        for (const reply of [{ cut: true }, { bad: true }, { invalidBatch: true }, { reason: 'length' }]) {
+            const script = [{ calls: [write(target, 'bad')], ...reply }];
+            if (reply.reason) script.push(answer);
+            const test = start(script);
+            const ended = await finish(test);
+            assert.equal(ended.status, reply.reason ? 'completed' : 'failed');
+            assert(!events(test, 'tool_call').length);
+            assert(!events(test, 'permission_request').length);
+        }
+        const none = start([{ calls: [read('notes.md'), { name: 'web_search', args: { query: 'secret' } }] }, answer],
+            { workspaceRoot: null });
+        await finish(none);
+        assert.deepEqual(requests[0].tools, []);
+        assert.equal(events(none, 'tool_call').length, 0);
+        assert.equal(events(none, 'tool_result').length, 2);
+        const denied = start([{ calls: [write(target, 'bad')] }, { calls: [write(target, 'again')] }, answer]);
+        grant((await pending(denied)).id, false);
+        assert.deepEqual((await finish(denied)).filesTouched, []);
+        assert.equal(events(denied, 'permission_request').length, 1);
+        const cancel = start([{ calls: [write(target, 'bad'), write('late.txt', 'bad')] }]);
+        await pending(cancel);
+        manager.cancelActiveRun(cancel);
+        assert.equal((await finish(cancel)).status, 'cancelled');
+        assert.equal(events(cancel, 'tool_call').length, 1);
+        const stopped = start([{ stall: true }]);
+        await until(() => requests.length === 1);
+        manager.cancelActiveRun(stopped);
+        assert.equal((await finish(stopped)).status, 'cancelled');
+        assert(!events(stopped, 'tool_call').length);
+        assert.deepEqual(snapshot(samples), before);
+
+        const conflict = start([{ calls: [write(target, 'bad')] }, answer]);
+        const preview = await pending(conflict);
+        fs.writeFileSync(file(target), 'newer');
+        grant(preview.id, true);
+        await finish(conflict);
+        assert.match(events(conflict, 'tool_result')[0].result, /changed/);
+        assert.equal(fs.readFileSync(file(target), 'utf8'), 'newer');
+
+        const pause = start([{ content: '<think>hidden</think>' }, { calls: [read('notes.md')] }], { maxComputeSteps: 2 });
+        assert.equal((await finish(pause)).pauseReason, 'compute_budget');
+        assert.equal(cpp ? requests[1].chat_template_kwargs.enable_thinking : requests[1].think, false);
+        assert(!events(pause, 'content').length);
+        process.env.OLLAMABRAH_AGENT = 'legacy';
+        responses.push(answer);
+        resume(pause, { extendBudgetBy: 1 });
+        const resumed = await finish(pause);
+        assert.equal(resumed.implementation, 'native');
+        assert.equal(resumed.stepsCompleted, 3);
+        assert.equal(resumed.status, 'completed');
+        assert.equal(requests[2].messages.at(-1).role, 'tool');
+        // A crash between dispatch and checkpointing must not repeat a possible write.
+        updateRun(pause, { pendingAction: true, status: 'interrupted', canResume: true });
+        responses.push({ calls: [write(target, 'bad')] });
+        resume(pause, { extendBudgetBy: 1 });
+        assert.equal((await finish(pause)).pauseReason, 'stalled');
+        assert.deepEqual(requests.at(-1).tools, []);
+        assert.equal(events(pause, 'permission_request').length, 0);
+        assert.equal(fs.readFileSync(file(target), 'utf8'), 'newer');
+        const legacy = start([answer], { _researchPolicy: 'off', _memoryPolicy: 'off', _skillHint: '' });
+        assert.equal((await finish(legacy)).implementation, 'legacy');
+        process.env.OLLAMABRAH_AGENT = 'native';
+        updateRun(legacy, { implementation: undefined, status: 'interrupted', canResume: true });
+        responses.push(answer);
+        resume(legacy, { extendBudgetBy: 1 });
+        await finish(legacy);
+        assert(requests[1].tools.some(t => t.function.name === 'readFile'));
+        console.log('PASS native streaming, settings, sequencing, permissions, replay, budget and routing', backend);
+    }
+
+    const signal = new AbortController().signal;
+    const run = { requestBody: { workspaceRoot: workspace, _researchPolicy: 'web' } };
+    const registry = native.createTools(run, {}, signal);
+    assert.deepEqual(registry.definitions.map(t => t.function.name), ['list_files', 'read_file', 'write_file', 'read_webpage']);
+    await assert.rejects(registry.dispatch({ name: 'read_webpage', args: { url: 'http://127.0.0.1/' } }), /public/);
+    await assert.rejects(registry.dispatch({ name: 'runShell', args: {} }), /unavailable/);
+    await assert.rejects(registry.dispatch({ name: 'write_file', args: { path: 'bad.txt' } }), /Missing/);
+    fs.symlinkSync(path.join(samples, 'workspace-other'), file('link'), 'junction');
+    await assert.rejects(registry.dispatch(read('link/guard.txt')), /not allowed/);
+    await assert.rejects(registry.dispatch(write('link/escape.txt', 'x')), /not allowed/);
+    assert(!fs.existsSync(path.join(samples, 'workspace-other', 'escape.txt')));
+    native.bindSelection(() => ({ workspace: null, research: 'off' }));
+    await assert.rejects(registry.dispatch(read('notes.md')), /unavailable/);
+    await assert.rejects(registry.dispatch({ name: 'read_webpage', args: { url: 'https://pine.test/' } }), /unavailable/);
+    const turns = [{ role: 'system', content: 'rules' }, { role: 'user', content: 'original goal' },
+        { role: 'assistant', tool_calls: [{}] }, { role: 'tool', content: 'x'.repeat(8000) },
+        { role: 'assistant', tool_calls: [{}] }, { role: 'tool', content: 'latest' }];
+    assert.deepEqual(fitContext(turns, 1024, [], {}), [...turns.slice(0, 2), ...turns.slice(-2)]);
+    console.log('PASS revocation, junctions, invalid calls and context compaction');
+}
+
+exercise().catch(err => {
+    console.error(err);
+    process.exitCode = 1;
+}).finally(() => {
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+});

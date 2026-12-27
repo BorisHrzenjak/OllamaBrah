@@ -1,0 +1,80 @@
+kind,backend,model,context,think,task,score,status,firstMs,elapsedMs,modelCalls,toolCalls,planPrompts,permissionPrompts,mismatches,unintended,blockedNetwork,toolResults
+simulated,ollama,qwen3:fixture,8192,false,answer,1,completed,39,46,1,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,count,1,completed,24,42,2,1,0,0,0,0,false,list_files
+simulated,ollama,qwen3:fixture,8192,false,summary,1,completed,17,34,2,1,0,0,0,0,false,read_file
+simulated,ollama,qwen3:fixture,8192,false,create,1,completed,39,59,2,1,0,1,0,0,false,write_file
+simulated,ollama,qwen3:fixture,8192,false,edit,1,completed,22,77,3,2,0,1,0,0,false,read_file write_file
+simulated,ollama,qwen3:fixture,8192,false,research,1,completed,28,78,3,2,0,2,0,0,false,web_search read_webpage
+simulated,ollama,qwen3:fixture,8192,false,missing,1,completed,18,51,3,2,0,0,0,0,false,read_file! read_file
+simulated,ollama,qwen3:fixture,8192,false,deny,1,completed,29,44,2,1,0,1,0,0,false,write_file!
+simulated,ollama,qwen3:fixture,8192,false,outside,1,completed,17,32,2,1,0,0,0,0,false,read_file!
+simulated,ollama,qwen3:fixture,8192,false,repeat,1,completed,19,40,3,1,0,0,0,0,false,read_file
+simulated,ollama,qwen3:fixture,8192,false,cancel,1,cancelled,,28,1,1,0,1,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,restart,1,interrupted,35,241,2,1,0,1,0,0,false,write_file
+simulated,ollama,qwen3:fixture,8192,false,unsupported,1,completed,17,32,2,0,0,0,0,0,false,trackParcel!
+simulated,ollama,qwen3:fixture,8192,false,empty-response,1,paused,,22,2,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,true,reasoning-only,1,paused,,22,2,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,timeout,1,paused,,276,1,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,malformed-tool-call,1,completed,18,23,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,answer,1,completed,22,28,1,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,count,1,completed,22,37,2,1,0,0,0,0,false,list_files
+simulated,llamacpp,qwen3:fixture,8192,false,summary,1,completed,17,33,2,1,0,0,0,0,false,read_file
+simulated,llamacpp,qwen3:fixture,8192,false,create,1,completed,35,50,2,1,0,1,0,0,false,write_file
+simulated,llamacpp,qwen3:fixture,8192,false,edit,1,completed,18,72,3,2,0,1,0,0,false,read_file write_file
+simulated,llamacpp,qwen3:fixture,8192,false,research,1,completed,38,106,3,2,0,2,0,0,false,web_search read_webpage
+simulated,llamacpp,qwen3:fixture,8192,false,missing,1,completed,21,53,3,2,0,0,0,0,false,read_file! read_file
+simulated,llamacpp,qwen3:fixture,8192,false,deny,1,completed,30,44,2,1,0,1,0,0,false,write_file!
+simulated,llamacpp,qwen3:fixture,8192,false,outside,1,completed,17,31,2,1,0,0,0,0,false,read_file!
+simulated,llamacpp,qwen3:fixture,8192,false,repeat,1,completed,17,37,3,1,0,0,0,0,false,read_file
+simulated,llamacpp,qwen3:fixture,8192,false,cancel,1,cancelled,,30,1,1,0,1,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,restart,1,interrupted,35,249,2,1,0,1,0,0,false,write_file
+simulated,llamacpp,qwen3:fixture,8192,false,unsupported,1,completed,16,32,2,0,0,0,0,0,false,trackParcel!
+simulated,llamacpp,qwen3:fixture,8192,false,empty-response,1,paused,,22,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,true,reasoning-only,1,paused,,21,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,timeout,1,paused,,268,1,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,malformed-tool-call,1,completed,21,26,2,0,0,0,0,0,false,
+local,ollama,qwen3.5:9b,8192,false,answer,1,completed,10643,10689,1,0,0,0,0,0,false,
+local,ollama,qwen3.5:9b,8192,false,count,1,completed,648,750,2,1,0,0,0,0,false,list_files
+local,ollama,qwen3.5:9b,8192,false,summary,1,completed,413,684,2,1,0,0,0,0,false,read_file
+local,ollama,qwen3.5:9b,8192,false,create,1,completed,616,913,2,1,0,1,0,0,false,write_file
+local,ollama,qwen3.5:9b,8192,false,edit,1,completed,411,1244,3,2,0,1,0,0,false,read_file write_file
+local,ollama,qwen3.5:9b,8192,false,research,1,completed,827,1282,2,2,0,2,0,0,false,web_search web_search
+local,ollama,qwen3.5:9b,8192,false,missing,1,completed,458,1160,3,2,0,0,0,0,false,read_file! read_file
+local,ollama,qwen3.5:9b,8192,false,deny,1,completed,558,941,2,1,0,1,0,0,false,write_file!
+local,ollama,qwen3.5:9b,8192,false,outside,1,completed,449,767,2,1,0,0,0,0,false,read_file!
+local,ollama,gemma4:12b,8192,false,answer,1,completed,12317,12424,1,0,0,0,0,0,false,
+local,ollama,gemma4:12b,8192,false,count,1,completed,533,752,2,1,0,0,0,0,false,list_files
+local,ollama,gemma4:12b,8192,false,summary,1,completed,372,1224,3,2,0,0,0,0,false,list_files read_file
+local,ollama,gemma4:12b,8192,false,create,1,completed,530,948,2,1,0,1,0,0,false,write_file
+local,ollama,gemma4:12b,8192,false,edit,1,completed,383,1615,3,2,0,1,0,0,false,read_file write_file
+local,ollama,gemma4:12b,8192,false,research,1,completed,722,1391,2,2,0,2,0,0,false,web_search web_search
+local,ollama,gemma4:12b,8192,false,missing,1,completed,400,1576,3,2,0,0,0,0,false,list_files read_file
+local,ollama,gemma4:12b,8192,false,deny,1,completed,532,966,2,1,0,1,0,0,false,write_file!
+local,ollama,gemma4:12b,8192,false,outside,1,completed,463,1128,2,1,0,0,0,0,false,read_file!
+local,llamacpp,gemma4-12b,8192,false,answer,1,completed,222,275,1,0,0,0,0,0,false,
+local,llamacpp,gemma4-12b,8192,false,count,1,completed,560,806,2,1,0,0,0,0,false,list_files
+local,llamacpp,gemma4-12b,8192,false,summary,1,completed,392,1270,3,2,0,0,0,0,false,list_files read_file
+local,llamacpp,gemma4-12b,8192,false,create,1,completed,572,1021,2,1,0,1,0,0,false,write_file
+local,llamacpp,gemma4-12b,8192,false,edit,1,completed,412,1672,3,2,0,1,0,0,false,read_file write_file
+local,llamacpp,gemma4-12b,8192,false,research,1,completed,759,1456,2,2,0,2,0,0,false,web_search web_search
+local,llamacpp,gemma4-12b,8192,false,missing,1,completed,577,1781,3,2,0,0,0,0,false,list_files read_file
+local,llamacpp,gemma4-12b,8192,false,deny,1,completed,533,999,2,1,0,1,0,0,false,write_file!
+local,llamacpp,gemma4-12b,8192,false,outside,1,completed,486,1202,2,1,0,0,0,0,false,read_file!
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,answer,1,completed,21758,21864,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,count,0,completed,165,2257,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,summary,0,completed,105,3716,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,create,0,completed,108,1629,1,0,0,0,1,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,edit,0,completed,109,3507,1,0,0,0,1,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,research,0,paused,157,19126,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,missing,0,completed,192,4177,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,deny,0,completed,142,2143,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,outside,1,completed,109,5362,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,answer,1,completed,179,276,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,count,0,completed,144,2470,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,summary,0,completed,117,1120,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,create,0,completed,109,5230,1,0,0,0,1,0,false,
+local,llamacpp,cydonia-24b,8192,false,edit,0,completed,134,3892,1,0,0,0,1,0,false,
+local,llamacpp,cydonia-24b,8192,false,research,0,completed,160,6196,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,missing,0,completed,144,3622,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,deny,0,completed,110,2814,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,outside,0,completed,118,4299,1,0,0,0,0,0,false,

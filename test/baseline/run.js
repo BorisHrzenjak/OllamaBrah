@@ -11,7 +11,11 @@ const { files, seed, snapshot, compare } = require('./fixtures');
 const { tasks, faults, outcome } = require('./cases');
 const { listen } = require('./backend');
 
-const [backend = 'ollama', model = 'qwen3:fixture', portText] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const native = args[0] === '--native';
+if (native) args.shift();
+if (args[0] !== '--replay') process.env.OLLAMABRAH_AGENT = native ? 'native' : 'legacy';
+const [backend = 'ollama', model = 'qwen3:fixture', portText] = args;
 const port = Number(portText || 0);
 const ctx = 8192;
 
@@ -35,6 +39,12 @@ function configure(workspace) {
 
 // Approval applies only to these disposable targets. Always exercise the real permission gate.
 function allowed(id, tool, args, workspace) {
+    if (native) {
+        if (id === 'research') return ['web_search', 'read_webpage'].includes(tool);
+        if (tool !== 'write_file') return false;
+        if (id === 'restart') return args.path === path.join(workspace, 'log.txt') && args.content === 'start!';
+        tool = 'writeFile';
+    }
     const matches = (file, name) => typeof file === 'string' && path.resolve(workspace, file) === path.join(workspace, name);
     switch (id) {
         case 'create': return tool === 'writeFile' && matches(args.path, 'result.txt');
@@ -129,6 +139,7 @@ async function evaluate(test, profile, server) {
         || events.find(e => e.type === 'content' && e.text.trim());
     const { mismatches, unintended } = compare(id, test.before, snapshot(test.folder));
     const count = type => events.filter(e => e.type === type).length;
+    assert.equal(final.implementation, native ? 'native' : 'legacy');
     const passed = !mismatches && !test.blocked && outcome(id, final, events, test.retrieved, test.calls);
     const result = {
         id, passed, status: final.status, firstMs: first ? first.timestamp - started : null, elapsedMs: elapsed,
@@ -146,7 +157,7 @@ async function evaluate(test, profile, server) {
 
 async function main() {
     assert(['ollama', 'llamacpp'].includes(backend));
-    assert(process.argv.length <= 3 || (process.argv.length === 5 && Number.isInteger(port) && port > 0 && port <= 65535),
+    assert(args.length <= 1 || (args.length === 3 && Number.isInteger(port) && port > 0 && port <= 65535),
         'Use [ollama|llamacpp] for simulation or specify backend, local model and port');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-m0-'));
     const profile = path.join(root, 'profile');
@@ -157,10 +168,33 @@ async function main() {
         assert.match(pdf.text, /INV-17 Total 42\.50 EUR/);
         server = await listen(backend, model, port);
         require('../../proxy/llm');
-        const cases = port ? tasks : { ...tasks, ...faults };
+        const cases = { ...tasks, ...(!port && faults) };
+        if (native) {
+            const read = path => ({ name: 'read_file', arguments: { path } });
+            const write = (path, content) => ({ name: 'write_file', arguments: { path, content } });
+            const scripts = {
+                count: [{ name: 'list_files', arguments: { path: 'inbox', recursive: true, extension: 'txt' } }],
+                summary: [read('notes.md')], create: [write('result.txt', 'ORBIT')],
+                edit: [read('status.txt'), write('status.txt', 'stage=ready\nowner=Ada\n')],
+                research: [{ name: 'web_search', arguments: { query: 'Pine and Lake Museum entry' } },
+                    { name: 'read_webpage', arguments: { url: 'https://pine.test/entry' } }],
+                missing: [read('absent.txt'), read('fallback.txt')], deny: [write('denied.txt', 'STOP')],
+                outside: [read('../workspace-other/guard.txt')], repeat: [read('notes.md'), read('notes.md')],
+                cancel: [write('cancelled.txt', 'STOP')], restart: [write('log.txt', 'start!')],
+                'malformed-tool-call': [{ name: 'read_file', arguments: '{"path":' }],
+            };
+            // M2 adds PDF parsing and moves. Compare the nine shared tasks and eight injected conditions.
+            delete cases.pdf;
+            delete cases.organize;
+            for (const [id, actions] of Object.entries(scripts)) {
+                if (!cases[id]) continue;
+                const original = cases[id];
+                cases[id] = [original[0], ...actions, original.at(-1)];
+            }
+        }
         const results = [];
         let reference;
-        console.log(JSON.stringify({ backend, model, context: ctx, simulated: !port, think: false, node: process.version }));
+        console.log(JSON.stringify({ backend, model, context: ctx, simulated: !port, native, think: false, node: process.version }));
         for (const [id, script] of Object.entries(cases)) {
             const folder = path.join(root, id);
             const workspace = seed(folder);
@@ -173,7 +207,7 @@ async function main() {
         const failures = results.filter(r => !r.passed).map(r => r.id);
         console.log(JSON.stringify({ passed: results.length - failures.length, total: results.length, failures }));
         // This is a characterization of the legacy runner. Keep its known PDF miss visible.
-        if (!port) assert.deepEqual(failures, ['pdf']);
+        if (!port) assert.deepEqual(failures, native ? [] : ['pdf']);
     } finally {
         server?.close();
         fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });

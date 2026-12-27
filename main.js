@@ -359,6 +359,11 @@ async function startProxy() {
         await stopExistingProxy('startup');
         delete require.cache[require.resolve('./proxy/server.js')];
         require('./proxy/server.js');
+        // Read the current desktop selection even on resume. Load after proxy environment setup.
+        require('./proxy/agent/tools').bindSelection(() => ({
+            workspace: store.get('agentWorkspaceRoot', null),
+            research: store.get('agentResearchMode', 'auto'),
+        }));
         const buildInfo = await waitForMatchingProxy();
         proxyStartupError = null;
         console.log(`[main] Proxy server started (${buildInfo.appVersion}, ${buildInfo.sourceHash || 'no-hash'})`);

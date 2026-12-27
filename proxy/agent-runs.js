@@ -28,8 +28,19 @@ function getRunEventsPath(runId) {
 function createRun(body = {}) {
     const runId = generateRunId();
     const now = Date.now();
+    // The local process selects new runs. Requests, replays and resumes cannot change it.
+    const native = process.env.OLLAMABRAH_AGENT === 'native';
+    if (native) {
+        body = {
+            ...body, autoResumeOnRestart: false, yoloMode: false,
+            maxComputeSteps: Math.min(20, Math.max(1, parseInt(body.maxComputeSteps, 10) || 20)),
+            sessionPermissionGrants: [], approvedPlans: [], permissionDecisions: [], filesTouched: [],
+            stepsCompleted: 0, lastStep: 0, resumeCount: 0,
+        };
+    }
     const record = {
         id: runId,
+        implementation: native ? 'native' : 'legacy',
         status: 'queued',
         healthStatus: 'queued',
         createdAt: now,

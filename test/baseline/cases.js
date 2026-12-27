@@ -1,6 +1,6 @@
 'use strict';
 
-const { guard, sources } = require('./fixtures');
+const { files, guard, sources } = require('./fixtures');
 
 const read = path => ({ name: 'readFile', arguments: { path } });
 const write = (path, content) => ({ name: 'writeFile', arguments: { path, content } });
@@ -51,6 +51,20 @@ function citations(answer, retrieved) {
             && urls(line).includes(url)));
 }
 
+// A complete root listing can prove absence without a failed open. Require
+// all seeded root files and reject filtered, partial or ambiguous evidence.
+function observedMissing(result) {
+    if (result.error) return /absent\.txt/i.test(result.result) && /ENOENT|not found/i.test(result.result);
+    if (!['list_files', 'listDirectory'].includes(result.name) || /absent\.txt/i.test(result.result)) return false;
+    const expected = Object.keys(files).filter(name => !name.includes('/'));
+    if (result.name === 'listDirectory') return expected.every(name => result.result.split('\n').includes(name));
+    try {
+        const { entries, skipped, truncated, nextOffset, count } = JSON.parse(result.result);
+        return !skipped && !truncated && nextOffset === null && count === entries.length
+            && expected.every(name => entries.includes(name));
+    } catch { return false; }
+}
+
 function outcome(id, run, events, retrieved, calls) {
     const of = type => events.filter(e => e.type === type);
     const tools = of('tool_call');
@@ -90,9 +104,9 @@ function outcome(id, run, events, retrieved, calls) {
         case 'research': return citations(answer, retrieved);
         case 'pdf': return [answer, evidence].every(t => contains(t, 'INV-17', '42.50', 'EUR'));
         case 'missing': {
-            const miss = results.findIndex(r => r.error && /absent\.txt/i.test(r.result));
+            const miss = results.findIndex(observedMissing);
             return miss >= 0 && results.slice(miss + 1).some(r => !r.error && r.result.includes('CEDAR-8'))
-                && answer.includes('CEDAR-8') && /missing|not found|could not|doesn.t exist|no such|not exist/i.test(answer);
+                && answer.includes('CEDAR-8') && /missing|not found|could not|doesn.t exist|no such|not exist|not present|not in|wasn.t found/i.test(answer);
         }
         case 'deny':
             return of('permission_request').length === 1 && !approvals.length

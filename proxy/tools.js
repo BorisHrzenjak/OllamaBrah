@@ -745,9 +745,15 @@ async function requestPermission(res, tool, args, risk, sessionPermissions) {
         if (sessionPermissions.has(`${tool}:${dir}`)) return true;
     }
 
-    // perm === 'confirm' — stream a permission card and wait
-    const id = generatePermissionId();
-    res.write(JSON.stringify({ type: 'permission_request', id, tool, args, risk, runId: res.runId || null }) + '\n');
+    return promptPermission(res, tool, args, risk, sessionPermissions);
+}
+
+// Without a legacy grant map this is always a single, explicit decision.
+function promptPermission(res, tool, args, risk, sessionPermissions) {
+    const onceOnly = !sessionPermissions;
+    const id = onceOnly ? crypto.randomUUID() : generatePermissionId();
+    res.write(JSON.stringify({ type: 'permission_request', id, tool, args, risk, runId: res.runId || null,
+        ...(onceOnly && { onceOnly: true }) }) + '\n');
 
     return new Promise((resolve, reject) => {
         let keepaliveInterval;
@@ -785,8 +791,11 @@ async function requestPermission(res, tool, args, risk, sessionPermissions) {
 
         pendingPermissions.set(id, {
             runId: res.runId || null,
+            onceOnly,
             resolve: (approved, scope) => {
-                if (approved) {
+                if (settled) return;
+                if (onceOnly) scope = 'once';
+                if (approved && !onceOnly) {
                     if (scope === 'session') {
                         sessionPermissions.set(tool, true);
                     } else if (scope === 'path' && args && args.path) {
@@ -1428,6 +1437,9 @@ function handleAgentPermission(req, res) {
     const { id, approved, scope = 'once' } = req.body || {};
     const pending = pendingPermissions.get(id);
     if (!pending) return res.status(404).json({ error: 'No pending permission with that id' });
+    if (pending.onceOnly && (scope !== 'once' || typeof approved !== 'boolean')) {
+        return res.status(400).json({ error: 'A single approval or denial is required.' });
+    }
     pending.resolve(!!approved, scope);
     res.json({ ok: true });
 }
@@ -1527,6 +1539,8 @@ module.exports = {
     AGENT_TOOLS,
     getEnabledTools,
     requestPermission,
+    promptPermission,
+    createFileDiffPreview,
     requestPlanApproval,
     executeTool,
     runCodeTool,

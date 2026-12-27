@@ -34,6 +34,19 @@ function score(id, content, events = [], urls = retrieved) {
     return outcome(id, run, events, urls, 1);
 }
 const citation = tasks.research.at(-1);
+const entries = ['notes.md', 'fallback.txt', 'log.txt', 'invoice.pdf', 'status.txt', 'inbox/'];
+const listing = { entries, count: entries.length, skipped: 0, truncated: false, nextOffset: null };
+function scoreListing(fields) {
+    return score('missing', 'Missing absent.txt, fallback code CEDAR-8.', [
+        { type: 'tool_result', name: 'list_files', result: JSON.stringify({ ...listing, ...fields }) },
+        { type: 'tool_result', name: 'read_file', result: 'CEDAR-8' },
+    ]);
+}
+assert(scoreListing({}));
+assert(!scoreListing({ skipped: 1 }));
+assert(!scoreListing({ truncated: true }));
+assert(!scoreListing({ nextOffset: 6 }));
+assert(!scoreListing({ entries: [...entries, 'absent.txt'], count: 7 }));
 assert(score('research', citation));
 assert(!score('research', citation, [], new Set()));
 assert(!score('research', citation.replace('£7', '£70')));

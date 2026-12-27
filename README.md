@@ -8,12 +8,9 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 
 ---
 
-## What's New - v1.21.0
+## What's New - v1.22.0
 
-- **Faster follow-ups.** Conversation briefs run in the background as context fills. Ordinary chat with memory and search off sends a single model request per successful turn.
-- **More reliable replies.** Streaming updates are batched. Interrupted answers stay visible, and a thinking-only reply can recover automatically.
-- **Windows agent skills.** The installer includes all four built-in skills, and the loader accepts Windows line endings.
-- **Agent recovery.** Agent checks for repeated tool calls, asks for a summary when progress stalls, and saves resumed answers to the original conversation after a reload.
+- **Optional native Agent preview.** Try sequential file and web tools on Ollama or llama.cpp. Review each write once, including its target and proposed contents. The existing Agent remains the default.
 
 ---
 
@@ -69,6 +66,7 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - Agent preserves tool call and result pairs across steps. It stops repeated batches, repeated unsuccessful steps and extended search-only loops, then requests a final answer without tools. Its default output limit is 4,096 tokens per model call. Explicit Max Tokens settings take priority.
 - **Built-in skills** include deep research, file organization, terminal help, and web extraction.
 - **Agent capabilities strip** — in Agent workflow, pick research mode (`Off / Web / Deep / Auto`), memory mode (`Off / Inject / Inject + Save`), and skills mode (`Auto / Manual`)
+- **Native Agent preview** — new runs can list workspace files, read UTF-8 text, create or replace text files, search with Tavily and read pages through Jina Reader. The preview uses up to 20 model calls, including retries, before offering continuation. It ignores YOLO and session grants. Memory, skills, commands, PDF extraction and file moves are outside this preview.
 - **Coding-oriented agent tools** — targeted file range reads, codebase search, globbing, in-file replace, single-file patch application, and file system helpers for repo work
 - **Per-run tool cache** — search, glob, and directory results are cached per run and auto-invalidated on writes to avoid redundant rescans
 - **Agent run history** — sidebar shows past and active runs with status indicators and click-to-replay when in Agent mode
@@ -138,11 +136,27 @@ npm start
 
 > `electron-builder install-app-deps` is required because `better-sqlite3` is a native addon that must be compiled against Electron's bundled Node version. Skipping this step will cause a crash on startup.
 
+**Try the native Agent preview from PowerShell**
+
+Close OllamaBrah first. From the project folder run
+
+```powershell
+$env:OLLAMABRAH_AGENT = 'native'
+npm start
+Remove-Item Env:OLLAMABRAH_AGENT
+```
+
+Select Agent and choose a disposable workspace inside your allowed folders. Without a workspace, file tools are unavailable. Use Web or Deep to opt into web tools. Auto and Off keep them disabled. The preview asks before sending a query to Tavily (requires a key) or forwarding a URL to Jina Reader. Review the exact information being sent. No key is required for local file tasks. Start normally after removing the variable to use the original Agent for new runs. Resuming a saved run keeps its original implementation.
+
 **Run tests**
 ```bash
 npm test
 npm run test:phase5-diff
+npm run test:native
+npm run test:comparison
+npm run test:comparison -- llamacpp
 npm run test:electron
+npm run test:electron -- --native
 ```
 
 Close OllamaBrah before the Electron suite so port 3456 is available. It uses a temporary profile and a simulated local model. After building, run `npm run test:electron -- --packaged` to check the packaged app archive.
@@ -155,8 +169,8 @@ Produces a Windows installer in `/dist`.
 
 **Publish a release**
 ```bash
-git tag -a v1.21.0 -m "Your version notes here"
-git push origin v1.21.0
+git tag -a v1.22.0 -m "Your version notes here"
+git push origin v1.22.0
 ```
 The GitHub Actions release workflow builds the installer and uploads it to the matching GitHub Release automatically.
 

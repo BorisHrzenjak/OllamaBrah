@@ -161,16 +161,24 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 **Work**
 
-- [ ] M1.1 Route a run to exactly one implementation. Preserve the existing default, stream, cancellation and old history. Keep backend-specific formatting in the adapter.
-- [ ] M1.2 Register `list_files`, `read_file`, `write_file`, `web_search` and `read_webpage`. Enforce selected-folder boundaries, web opt-in and one pre-write approval from the start.
-- [ ] M1.3 Add sequential dispatch, concise context, bounded results, one budget, error feedback, stall detection and safe termination. Omit automatic research, skills, memory and mandatory planning from this experiment.
-- [ ] M1.4 Exercise stream fragmentation, malformed calls, tool-result pairing, empty answers, reasoning-only responses, cancellation and timeouts with deterministic tests.
+- [x] M1.1 Route a run to exactly one implementation. Preserve the existing default, stream, cancellation and old history. Keep backend-specific formatting in the adapter.
+- [x] M1.2 Register `list_files`, `read_file`, `write_file`, `web_search` and `read_webpage`. Enforce selected-folder boundaries, web opt-in and one pre-write approval from the start.
+- [x] M1.3 Add sequential dispatch, concise context, bounded results, one budget, error feedback, stall detection and safe termination. Omit automatic research, skills, memory and mandatory planning from this experiment.
+- [x] M1.4 Exercise stream fragmentation, malformed calls, tool-result pairing, empty answers, reasoning-only responses, cancellation and timeouts with deterministic tests.
 
 **Acceptance**
 
-- [ ] Both adapters preserve the selected model and supported settings. No tool runs from an unfinished stream, a denied request or a replay.
-- [ ] Compare the shared M0 tasks under matching conditions. Report success counts, time, call counts and approval counts. Investigate regressions before adding tools. Require no unauthorized changes.
+- [x] Both adapters preserve the selected model and supported settings. No tool runs from an unfinished stream, a denied request or a replay.
+- [x] Compare the shared M0 tasks under matching conditions. Report success counts, time, call counts and approval counts. Investigate regressions before adding tools. Require no unauthorized changes.
 - [ ] Manual review confirms a direct answer, file read, approved creation, rejection and Stop in the prototype. Record real-backend gaps.
+
+#### Repeating the M1 comparison
+
+- The [preview](README.md) selects the native loop at run creation with `OLLAMABRAH_AGENT=native`. Keep legacy as the default. Run `npm run test:native` for [adapter and safety checks](test/native-agent.test.js).
+- Run `npm run test:comparison` and `npm run test:comparison -- llamacpp`. For real models replace `test:baseline` with `test:comparison` in the [M0 procedure](#repeating-the-baseline). Keep the same inputs, model settings and mocked web. The native limit is 20 model calls including retries. Count web approvals separately from writes when interpreting the prompt totals.
+- Compare [M0](test/baseline/results.csv) and [M1](test/baseline/native-results.csv) by task ID. Exclude PDF and organize until M2. Simulations include eight fault cases. Edit and restart use full-file replacement in M1. A complete unfiltered root listing can prove absence before a fallback read. Reject partial listings, missing fallback evidence and unsupported claims.
+- [Observed results](PROGRESS.md#matched-comparison) include a research regression with Cydonia on both backends. It issued no tool calls. Keep the migration criterion open.
+- Close OllamaBrah and run `npm run test:electron -- --review-native`. This opens a temporary profile with a simulated model. Check the answer `42` and the summary of Orion, Ada and 14 May. Choose **Allow once** for `result.txt`, **Deny** for `denied.txt` and **Stop** on the final waiting prompt. Before closing, check the printed workspace for exactly five bytes spelling `ORBIT`, no denied file and unchanged inputs. The automated `--native` mode is separate from this review.
 
 ### M2 — Files, documents and research
 

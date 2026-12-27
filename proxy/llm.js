@@ -1471,6 +1471,23 @@ function createStreamingTimeouts({ backend, timeouts, partial, signal }) {
     };
 }
 
+// Bound native batches before indexing an array with a provider-supplied SSE index.
+function checkToolDeltas(incoming, existing, incremental) {
+    if (incoming == null) return;
+    if (!Array.isArray(incoming) || incoming.length > 12 || (!incremental && existing.length + incoming.length > 12)) {
+        throw new Error('Invalid tool batch.');
+    }
+    for (const [position, call] of incoming.entries()) {
+        const index = call?.index ?? position;
+        if (!call || !Number.isInteger(index) || index < 0 || index >= 12 ||
+            (call.type != null && call.type !== 'function') ||
+            (call.id != null && typeof call.id !== 'string') ||
+            (call.function?.name != null && typeof call.function.name !== 'string')) {
+            throw new Error('Invalid tool fragment.');
+        }
+    }
+}
+
 function mergeToolCallDeltas(target, incoming = []) {
     if (!Array.isArray(incoming)) return;
     for (const [position, call] of incoming.entries()) {
@@ -1495,6 +1512,8 @@ function mergeToolCallDeltas(target, incoming = []) {
 function applyOllamaStreamChunk(aggregate, chunk, partial) {
     if (!chunk || typeof chunk !== 'object') return { contentDelta: '', thinkingDelta: '', toolCallsDelta: 0 };
     aggregate.model = chunk.model || aggregate.model;
+    if (chunk.prompt_eval_count != null) aggregate.prompt_eval_count = chunk.prompt_eval_count;
+    if (chunk.eval_count != null) aggregate.eval_count = chunk.eval_count;
     aggregate.created_at = chunk.created_at || aggregate.created_at;
     aggregate.done = chunk.done === true ? true : aggregate.done;
     aggregate.done_reason = chunk.done_reason || chunk.doneReason || aggregate.done_reason;
@@ -1530,6 +1549,7 @@ function applyOllamaStreamChunk(aggregate, chunk, partial) {
 }
 
 function applyLlamaCppStreamChunk(aggregate, chunk, partial) {
+    if (chunk?.usage) aggregate.usage = chunk.usage;
     const choice = Array.isArray(chunk?.choices) ? chunk.choices[0] : null;
     if (!choice) return { contentDelta: '', thinkingDelta: '', toolCallsDelta: 0 };
     aggregate.id = chunk.id || aggregate.id;
@@ -1600,6 +1620,7 @@ async function callOllamaWithTools(messages, tools, model, requestConfig = {}) {
         if (!res2.ok) throw new Error('Ollama HTTP ' + res2.status + ' ' + (await res2.text()).slice(0, 400));
         await ChatStream.read(res2.body, chunk => {
             timeoutState.onData();
+            if (requestConfig.strict) checkToolDeltas(chunk.message?.tool_calls, partial.toolCalls, false);
             notifyModelStreamDelta(requestConfig.onStream, applyOllamaStreamChunk(aggregate, chunk, partial));
         });
         return aggregate;
@@ -1639,12 +1660,21 @@ async function callLlamaCppWithTools(messages, tools, model, requestConfig = {})
         };
         const handleSseData = data => {
             const trimmed = String(data || '').trim();
+            if (requestConfig.strict && sawDone && trimmed) throw new Error('Unexpected data after stream completion.');
             if (trimmed === '[DONE]') { sawDone = true; return; }
             if (!trimmed) return;
             let parsed;
             try { parsed = JSON.parse(trimmed); }
             catch { throw new Error('Bad llama.cpp streaming response'); }
             if (parsed.error) throw new Error(parsed.error.message || String(parsed.error));
+            if (requestConfig.strict) {
+                const choice = parsed.choices?.[0];
+                const delta = choice?.delta || choice?.message;
+                if (aggregate.choices[0].finish_reason && (delta?.tool_calls?.length || delta?.content)) {
+                    throw new Error('Unexpected data after finish reason.');
+                }
+                checkToolDeltas(delta?.tool_calls, partial.toolCalls, true);
+            }
             notifyModelStreamDelta(requestConfig.onStream, applyLlamaCppStreamChunk(aggregate, parsed, partial));
         };
         const req = http.request({
@@ -1662,6 +1692,8 @@ async function callLlamaCppWithTools(messages, tools, model, requestConfig = {})
                 return;
             }
             res2.on('data', d => {
+                // Buffered fragments may still arrive after rejection. Never restart a cleared timer.
+                if (settled) return;
                 timeoutState.onData();
                 eventBuffer += d.toString();
                 const events = eventBuffer.split(/\r?\n\r?\n/);
@@ -1674,10 +1706,14 @@ async function callLlamaCppWithTools(messages, tools, model, requestConfig = {})
                         if (dataLines.length) handleSseData(dataLines.join('\n'));
                     }
                 } catch (err) {
-                    req.destroy(err);
+                    // Report bad SSE through the call promise. Passing it to destroy()
+                    // can emit an unhandled socket error after the last data chunk.
+                    settle(reject, err);
+                    res2.destroy();
                 }
             });
             res2.on('end', () => {
+                if (settled) return;
                 try {
                     if (eventBuffer.trim()) {
                         const dataLines = eventBuffer.split(/\r?\n/)
@@ -1685,7 +1721,7 @@ async function callLlamaCppWithTools(messages, tools, model, requestConfig = {})
                             .map(line => line.replace(/^data:\s?/, ''));
                         if (dataLines.length) handleSseData(dataLines.join('\n'));
                     }
-                    if (!sawDone && !aggregate.choices[0].finish_reason) throw new Error('Incomplete llama.cpp tool response');
+                    if (!sawDone && (requestConfig.strict || !aggregate.choices[0].finish_reason)) throw new Error('Incomplete llama.cpp tool response');
                     settle(resolve, aggregate);
                 } catch (err) {
                     settle(reject, err);
@@ -3020,6 +3056,7 @@ function resumeExistingAgentRun(existing, overrides = {}) {
 function shouldAutoResumeRecoveredRun(run) {
     return process.env.AGENT_AUTO_RESUME_INTERRUPTED_RUNS === '1'
         && !!run
+        && run.implementation !== 'native'
         && run.canResume === true
         && run.autoResumeOnRestart !== false
         && ['queued', 'running'].includes(run.interruptedFromStatus);
@@ -3032,8 +3069,31 @@ function handleFatalAgentRunError(runId, err) {
     emitRunEvent(runId, { type: 'done' });
 }
 
+async function executeSelectedRun(runId, body) {
+    const run = getRun(runId);
+    if (run?.implementation !== 'native') return executeDurableAgentRun(runId, body);
+    const { runNative } = require('./agent/loop');
+    const { createModel } = require('./agent/model');
+    const model = createModel(run.requestBody, {
+        callOllamaWithTools, callLlamaCppWithTools, getModelContextLimit,
+        async loadLlama(modelPath) {
+            const target = modelPath || llamaDesiredModel;
+            if (target) await ensureLlamaLoaded(target);
+            return (target && getLlamaManifestEntry({ modelPath: target })?.runtimeProfile?.ctxSize) || llamaCtxSize;
+        },
+    });
+    const writer = createRunWriter(runId);
+    try {
+        await runNative(run, model, writer, getRunSignal(runId));
+    } catch (error) {
+        handleFatalAgentRunError(runId, error);
+    } finally {
+        clearActiveRun(runId);
+    }
+}
+
 configureAgentRunManager({
-    executeRun: executeDurableAgentRun,
+    executeRun: executeSelectedRun,
     onFatalError: handleFatalAgentRunError,
 });
 

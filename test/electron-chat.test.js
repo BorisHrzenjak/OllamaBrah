@@ -11,8 +11,9 @@ const { app } = require('electron');
 
 const root = path.resolve(__dirname, '..', process.argv.includes('--packaged') ? 'dist/win-unpacked/resources/app.asar' : '.');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
-const review = process.argv.includes('--review-baseline');
-const baseline = review || process.argv.includes('--baseline');
+const native = process.argv.includes('--native') || process.argv.includes('--review-native');
+const review = process.argv.includes('--review-baseline') || process.argv.includes('--review-native');
+const baseline = native || review || process.argv.includes('--baseline');
 const samples = path.join(home, 'samples');
 const workspace = baseline && require('./baseline/fixtures').seed(samples);
 const tasks = baseline && require('./baseline/cases').tasks;
@@ -43,10 +44,24 @@ const backend = http.createServer(async (req, res) => {
     for await (const chunk of req) data += chunk;
     requests.push(JSON.parse(data));
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    if (mode === 'stall') {
+        res.on('close', () => disconnected++);
+        return;
+    }
     if (baseline) {
         const script = tasks[mode];
         const last = requests.at(-1).messages.at(-1);
         if (!script) return json({ message: { content: 'Review finished.' }, done: true });
+        if (native) {
+            if (mode === 'answer') return json({ message: { content: script[1] }, done: true });
+            if (last.role === 'tool') {
+                const expected = { summary: 'Orion', create: '"saved":"result.txt"', deny: 'User denied' }[mode];
+                const content = last.content.includes(expected) ? script[2] : 'Unexpected tool result.';
+                return json({ message: { content }, done: true });
+            }
+            const fn = { ...script[1], name: mode === 'summary' ? 'read_file' : 'write_file' };
+            return json({ message: { tool_calls: [{ function: fn }] }, done: true });
+        }
         if (last.role === 'tool') {
             const expected = mode === 'deny' ? 'User denied' : 'File written successfully';
             const content = last.content === expected ? script[2] : 'Unexpected tool result.';
@@ -55,10 +70,6 @@ const backend = http.createServer(async (req, res) => {
         return json({ message: { tool_calls: [{ function: script[1] }] }, done: true });
     }
     if (mode === 'empty') return json({ message: { role: 'assistant', content: '' }, done: true });
-    if (mode === 'stall') {
-        res.on('close', () => disconnected++);
-        return;
-    }
     if (mode === 'deferred') await new Promise(resolve => { finishAgent = resolve; });
     const part = JSON.stringify({ message: { role: 'assistant', content: 'Hello **world** ' } }) + '\n';
     res.write(part.slice(0, 9));
@@ -94,15 +105,27 @@ async function exercise(wc) {
         await click('agentWorkflowButton');
         await until(async () => await js(el('agentWorkspacePath') + '.textContent') === workspace, 'test workspace');
         console.log('Inspect this folder before closing OllamaBrah', workspace);
-        for (const id of ['create', 'deny']) {
+        if (native) {
+            await send(tasks.answer[0], 'answer');
+            assert.equal((await conversation()).messages.at(-1).content, '42');
+            assert.deepEqual(requests.at(-1).tools.map(t => t.function.name), ['list_files', 'read_file', 'write_file']);
+            console.log('PASS native direct answer');
+        }
+        for (const id of native ? ['summary', 'create', 'deny'] : ['create', 'deny']) {
             mode = id;
             const count = requests.length;
             await js(el('messageInput') + '.value=' + JSON.stringify(tasks[id][0]) + ';' + el('sendButton') + '.click()');
-            await until(() => requests.length > count, 'write request');
-            for (const label of ['Approve once', id === 'create' ? 'Allow once' : 'Deny']) {
+            await until(() => requests.length > count, 'model request');
+            const labels = id === 'summary' ? [] : [id === 'create' ? 'Allow once' : 'Deny'];
+            if (!native) labels.unshift('Approve once');
+            for (const label of labels) {
                 const button = "Array.from(document.querySelectorAll('.agent-perm-buttons button:not(:disabled)'))" +
                     ".find(b => b.textContent === " + JSON.stringify(label) + ")";
                 await until(() => js('!!' + button), label);
+                if (native) {
+                    assert.equal(await js("document.querySelectorAll('.agent-perm-session').length"), 0);
+                    assert(await js("Array.from(document.querySelectorAll('.agent-perm-args')).at(-1).textContent.includes('diff:')"));
+                }
                 if (review) {
                     console.log('Choose', label);
                     while (await js('!!' + button)) await sleep(200);
@@ -111,8 +134,22 @@ async function exercise(wc) {
             await until(ready, 'result for ' + id);
             assert.equal(requests.length - count, 2);
             assert.equal((await conversation()).messages.at(-1).content, tasks[id][2]);
+            assert.deepEqual(compare(id === 'summary' ? id : 'create', before, snapshot(samples)), { mismatches: 0, unintended: 0 });
+            console.log(native ? 'PASS native' : 'PASS baseline', id);
+        }
+        if (native) {
+            await send('Wait for me to press Stop.', 'stall');
+            const id = await until(async () => (await conversation()).activeAgentRunId, 'native run');
+            if (review) {
+                console.log('Press Stop in OllamaBrah');
+                while (!disconnected) await sleep(200);
+            } else await click('stopButton');
+            await until(async () => disconnected && await ready(), 'Stop');
+            const record = await (await fetch(proxy + '/api/agent/runs/' + id)).json();
+            assert.equal(record.implementation, 'native');
+            assert.equal(record.status, 'cancelled');
             assert.deepEqual(compare('create', before, snapshot(samples)), { mismatches: 0, unintended: 0 });
-            console.log('PASS baseline', id);
+            console.log('PASS native Stop and unchanged files');
         }
         mode = 'normal';
         return;
@@ -243,6 +280,7 @@ probe.listen(3456, '127.0.0.1', () => probe.close(() => backend.listen(0, '127.0
     const url = 'http://127.0.0.1:' + backend.address().port;
     Object.assign(process.env, {
         OLLAMABRAH_USER_DATA_DIR: home, OLLAMA_API_BASE_URL: url,
+        OLLAMABRAH_AGENT: native ? 'native' : 'legacy',
         ...(baseline && { AGENT_ALLOWED_DIRS: workspace, TAVILY_API_KEY: '', EXA_API_KEY: '' }),
         AGENT_AUTO_RESUME_INTERRUPTED_RUNS: '0', LLAMACPP_MODELS_DIR: path.join(home, 'models')
     });

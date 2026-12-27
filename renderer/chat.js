@@ -684,7 +684,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const args = chunk.args || {};
         const argsLines = Object.entries(args)
-            .map(([k, v]) => `${k}: ${String(v).slice(0, 200)}`)
+            .map(([k, v]) => `${k}: ${chunk.onceOnly ? String(v) : String(v).slice(0, 200)}`)
             .join('\n');
 
         const header = document.createElement('div');
@@ -768,7 +768,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             pathBtn.addEventListener('click', () => respond(true, 'path'));
             denyBtn.addEventListener('click', () => respond(false, 'once'));
         } else {
-            btnRow.append(allowBtn, sessionBtn, denyBtn);
+            if (chunk.onceOnly) btnRow.append(allowBtn, denyBtn);
+            else btnRow.append(allowBtn, sessionBtn, denyBtn);
 
             if (typeof lucide !== 'undefined') lucide.createIcons({ el: card });
 
@@ -776,11 +777,17 @@ document.addEventListener('DOMContentLoaded', async () => {
                 [allowBtn, sessionBtn, denyBtn].forEach(b => b.disabled = true);
                 clearInterval(countdownInterval);
                 try {
-                    await fetch(`${PROXY_BASE}/api/agent/permission`, {
+                    const response = await fetch(`${PROXY_BASE}/api/agent/permission`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ id: chunk.id, approved, scope })
                     });
+                    if (response.status === 404) {
+                        btnRow.textContent = 'This request is no longer pending.';
+                        countdownEl.remove();
+                        return;
+                    }
+                    if (!response.ok) throw new Error('Permission response rejected.');
                     const label = !approved ? '✗ Denied' : scope === 'session' ? '✓ Allowed (session)' : '✓ Allowed';
                     btnRow.innerHTML = `<span class="agent-perm-result">${label}</span>`;
                     countdownEl.remove();
@@ -888,6 +895,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const FILE_EDIT_TOOL_NAMES = new Set([
+        'write_file',
         'writeFile',
         'replaceInFile',
         'applyPatch',
@@ -1267,6 +1275,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             if (chunk.type === 'status') {
+                if (chunk.resetContent) {
+                    currentContentDiv?.remove();
+                    currentContentDiv = null;
+                    currentContentText = '';
+                }
                 if (finalState === 'paused' || finalState === 'interrupted') {
                     finalState = 'completed';
                     continueRunId = null;
@@ -1569,6 +1582,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                     ? 'Step chunk limit reached. Waiting for you to continue the run.'
                     : 'Step limit reached. Waiting for you to continue the run.';
                 setBottomProgressState(message, 'waiting', { completed: true });
+            }
+
+            if (chunk.type === 'agent_paused') {
+                finalState = 'paused';
+                continueRunId = handlers.runId || currentAgentRunId;
+                appendAgentSectionItem(panels.sections.final, createAgentRunCard('Paused', chunk.text, 'warning'));
             }
 
             if (chunk.type === 'run_budget_reached') {
