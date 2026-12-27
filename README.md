@@ -8,11 +8,12 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 
 ---
 
-## What's New - v1.20.1
+## What's New - v1.21.0
 
-- **Fixed llama.cpp responses cutting off mid-stream** — normal chat now uses phased connection, first-token, inactivity, and max-stream timeouts instead of a hard 2-minute cap
-- **Clear cutoff messages for llama.cpp** — token-limit and timeout interruptions now show a visible note instead of silently saving a broken answer
-- **llama.cpp Thinking toggle support** — the existing Thinking checkbox now passes `enable_thinking` to compatible GGUF chat templates
+- **Faster follow-ups.** Conversation briefs run in the background as context fills. Ordinary chat with memory and search off sends a single model request per successful turn.
+- **More reliable replies.** Streaming updates are batched. Interrupted answers stay visible, and a thinking-only reply can recover automatically.
+- **Windows agent skills.** The installer includes all four built-in skills, and the loader accepts Windows line endings.
+- **Agent recovery.** Agent checks for repeated tool calls, asks for a summary when progress stalls, and saves resumed answers to the original conversation after a reload.
 
 ---
 
@@ -30,8 +31,8 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - Dot-safe model history storage with legacy migration so dashboard and usage stats stay accurate for future model names
 - Kokoro TTS via the local proxy with on-demand model caching, sentence streaming playback, and a built-in self-test endpoint
 - Startup diagnostics for Ollama, llama.cpp, memory, and voice prerequisites with guided recovery actions
-- Auto-detect context window size per model
-- Override context limit manually
+- The context meter uses the active Ollama runner's allocation when available. Before loading, the app uses an estimate.
+- Leave the context override blank to use automatic allocation. Saving other settings keeps it blank. An explicit override can increase memory use.
 - Adjust model parameters per model: temperature, top-p, top-k, repeat penalty, max tokens, seed
 - Pull new models from the Ollama registry
 - Pull input accepts either a bare model name or pasted `ollama pull ...` / `ollama run ...` commands
@@ -39,7 +40,10 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - Hardware-based model recommendations via llmfit integration
 
 ### Chat
-- Full streaming responses with stop button
+- Stop cancels the active model request. The app preserves partial replies, reports dropped streams and token limits, and excludes failed replies from later prompts.
+- Thinking is off by default. When enabled, a reasoning-only reply or two minutes of continuous reasoning without an answer triggers one retry with thinking off. Some models still reason at their lowest setting.
+- Conversation briefs refresh in the background from 55% estimated context usage, with at least six new messages between automatic refreshes. Use Refresh to request one sooner.
+- Chat only looks up web pages when Web or Deep Research is enabled.
 - Non-destructive regenerate with per-message response version history
 - Fork conversations from any message, including into a different model
 - Relaunching the app focuses the existing window instead of opening a duplicate app instance
@@ -62,6 +66,8 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - **Web search** — augment responses with live Tavily search results
 - **Deep research** — multi-step Exa research pipeline before answering
 - **Agent mode** — autonomous tool-use loop with step-by-step visualization, live in-progress status feedback between tool phases, configurable max steps and permissions, and support for web search, deep research, memory injection, and skill hints in a single run
+- Agent preserves tool call and result pairs across steps. It stops repeated batches, repeated unsuccessful steps and extended search-only loops, then requests a final answer without tools. Its default output limit is 4,096 tokens per model call. Explicit Max Tokens settings take priority.
+- **Built-in skills** include deep research, file organization, terminal help, and web extraction.
 - **Agent capabilities strip** — in Agent workflow, pick research mode (`Off / Web / Deep / Auto`), memory mode (`Off / Inject / Inject + Save`), and skills mode (`Auto / Manual`)
 - **Coding-oriented agent tools** — targeted file range reads, codebase search, globbing, in-file replace, single-file patch application, and file system helpers for repo work
 - **Per-run tool cache** — search, glob, and directory results are cached per run and auto-invalidated on writes to avoid redundant rescans
@@ -75,6 +81,7 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - **Persistent agent progress strip** — active runs keep the current step and status visible at the bottom of the response so long multi-step tasks are easier to monitor
 - **Memory** — semantic memory using `nomic-embed-text` embeddings; auto-inject and auto-extract toggles; full memory manager with search, add, and clear
 - Semantic memory search in the memory manager, with provenance like source type, extraction mode, and linked conversation/message metadata
+- Chat auto-extraction requires both the memory button and Auto-extract. Agent uses its separate Inject + Save setting.
 - Auto-extracted memories save directly with provenance and deduplication, and replies can show which memories were used in context
 
 ### Voice & Audio
@@ -116,25 +123,29 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - Grab the latest Windows installer from [GitHub Releases](https://github.com/BorisHrzenjak/OllamaBrah/releases)
 
 **Prerequisites**
-- [Node.js](https://nodejs.org) v18+
+- [Node.js](https://nodejs.org) 20.x (tested with 20.20.2, matching the release workflow major version)
 - [Ollama](https://ollama.com) installed and running
 - Python 3 *(optional — voice input only)*
 
 **Run from source**
 ```bash
-git clone https://github.com/BorisHrzenjak/ollama_brah.git
-cd ollama_brah
-npm install
-npx electron-rebuild
+git clone https://github.com/BorisHrzenjak/OllamaBrah.git
+cd OllamaBrah
+npm ci
+npx electron-builder install-app-deps
 npm start
 ```
 
-> `electron-rebuild` is required because `better-sqlite3` is a native addon that must be compiled against Electron's bundled Node version. Skipping this step will cause a crash on startup.
+> `electron-builder install-app-deps` is required because `better-sqlite3` is a native addon that must be compiled against Electron's bundled Node version. Skipping this step will cause a crash on startup.
 
 **Run tests**
 ```bash
 npm test
+npm run test:phase5-diff
+npm run test:electron
 ```
+
+Close OllamaBrah before the Electron suite so port 3456 is available. It uses a temporary profile and a simulated local model. After building, run `npm run test:electron -- --packaged` to check the packaged app archive.
 
 **Build a distributable**
 ```bash
@@ -144,8 +155,8 @@ Produces a Windows installer in `/dist`.
 
 **Publish a release**
 ```bash
-git tag -a v1.5.2 -m "Your version notes here"
-git push origin v1.5.2
+git tag -a v1.21.0 -m "Your version notes here"
+git push origin v1.21.0
 ```
 The GitHub Actions release workflow builds the installer and uploads it to the matching GitHub Release automatically.
 

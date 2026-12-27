@@ -132,6 +132,7 @@ async function fetchTavilyResults(query, { topic, time_range } = {}) {
     if (time_range) body.time_range = time_range;
     console.log(`[Search] Tavily request: topic=${topic || 'general'}, time_range=${time_range || 'none'}, depth=${body.search_depth}, query="${enrichedQuery.slice(0, 100)}"`);
     const resp = await fetch('https://api.tavily.com/search', {
+        signal: AbortSignal.timeout(20000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -148,6 +149,7 @@ async function fetchExaResearch(query) {
     }
     console.log(`[Research] Querying Exa for: "${query.slice(0, 100)}"`);
     const resp = await fetch('https://api.exa.ai/search', {
+        signal: AbortSignal.timeout(20000),
         method: 'POST',
         headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -349,7 +349,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function getRunLabel(run) {
-        const msgs = run.latestMessages || [];
+        const msgs = run.requestBody?.messages || run.latestMessages || [];
         for (let i = msgs.length - 1; i >= 0; i--) {
             if (msgs[i].role === 'user') {
                 const text = typeof msgs[i].content === 'string' ? msgs[i].content : '';
@@ -385,7 +385,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     agentRunHistoryList?.addEventListener('click', async (e) => {
         const item = e.target.closest('.agent-run-item');
-        if (!item) return;
+        if (!item || isStreaming || preparingSend) return;
         const runId = item.dataset.runId;
         const status = item.dataset.runStatus;
         if (!runId) return;
@@ -583,11 +583,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
-        if (!['running', 'waiting_permission'].includes(run.status)) {
-            conversation.activeAgentRunId = null;
-            await saveModelChatState(currentModelName, modelData);
-            return;
-        }
+        // A run can finish while the renderer is closed. Replay its saved events
+        // before clearing the pointer so the answer survives a reload.
+        if (isStreaming || preparingSend) return;
         await replayAgentRun(run, { persistResult: true });
     }
 
@@ -1088,7 +1086,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         let currentContentDiv = null;
         let currentContentText = '';
         const pendingToolBlocks = new Map();
-        let continueRunId = handlers.runId || null;
+        let continueRunId = null;
         let memoryUsageMeta = null;
         let contextBreakdown = null;
         let pendingToolCalls = 0;
@@ -1190,6 +1188,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 btn.className = 'agent-continue-btn';
                 btn.textContent = option.label;
                 btn.onclick = async () => {
+                    if (isStreaming || preparingSend) return;
+                    isStreaming = true;
+                    setComposerAvailability(false);
                     row.remove();
                     currentContentDiv = null;
                     currentContentText = '';
@@ -1208,16 +1209,38 @@ document.addEventListener('DOMContentLoaded', async () => {
                         const contResult = await streamAgentRun(resumedRunId, botTextElement, botMessageDiv, {
                             ...handlers,
                             runId: resumedRunId,
-                            after: seenEventCount,
+                            // Resuming removes the previous terminal event on disk.
+                            after: Math.max(0, seenEventCount - 1),
                             workspaceRoot: resumedRun?.run?.workspaceRoot || handlers.workspaceRoot || null,
                             yoloMode: resumedRun?.run?.yoloMode === true,
                         });
-                        if (contResult?.text) currentContentText = contResult.text;
+                        if (contResult && handlers.conversationId && handlers.modelName) {
+                            const state = await loadModelChatState(handlers.modelName);
+                            const conv = state.conversations[handlers.conversationId];
+                            const msg = conv?.messages.find(m => m.metadata?.agentRunId === runId);
+                            if (msg) {
+                                if (contResult.text) msg.content = contResult.text;
+                                msg.metadata.agentRunState = contResult.finalState;
+                                msg.metadata.failed = !contResult.text || contResult.finalState !== 'completed';
+                                msg.metadata.partial = !!contResult.text && contResult.finalState !== 'completed';
+                                markConversationWorkingMemoryStale(conv, 'assistant_response');
+                                conv.lastMessageTime = Date.now();
+                                await saveModelChatState(handlers.modelName, state);
+                            }
+                        }
                     } catch (e) {
                         const errDiv = document.createElement('div');
                         errDiv.className = 'agent-error';
                         errDiv.textContent = 'Continue failed: ' + e.message;
                         appendAgentSectionItem(panels.sections.final, errDiv);
+                    } finally {
+                        isStreaming = false;
+                        currentAgentRunId = null;
+                        currentAbortController = null;
+                        if (stopButton) stopButton.style.display = 'none';
+                        sendButton.style.display = 'flex';
+                        setComposerAvailability(true);
+                        refreshAgentRunHistory();
                     }
                 };
                 row.appendChild(btn);
@@ -1398,7 +1421,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
                 currentContentText += chunk.text;
                 currentContentDiv.innerHTML = '';
-                currentContentDiv.appendChild(renderMarkdownWithThinking(currentContentText, false));
+                currentContentDiv.appendChild(renderMarkdownWithThinking(currentContentText, false, true));
             }
 
             if (chunk.type === 'tool_call') {
@@ -1594,7 +1617,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             if (chunk.type === 'done') {
-                const completionText = finalState === 'paused'
+                if (currentContentDiv) currentContentDiv.replaceChildren(renderMarkdownWithThinking(currentContentText));
+                const completionText = finalState === 'failed' ? 'Agent run failed.' : finalState === 'paused'
                     ? 'Waiting for you to continue this run.'
                     : (finalState === 'cancelled'
                         ? 'Agent run cancelled.'
@@ -1611,7 +1635,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 return true; // signal caller to stop
             }
 
-            chatContainer.scrollTop = chatContainer.scrollHeight;
+            if (!isUserScrolledUp) chatContainer.scrollTop = chatContainer.scrollHeight;
             return false;
         };
 
@@ -1640,10 +1664,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 let chunk;
                 try { chunk = JSON.parse(line); } catch { continue; }
                 seenEventCount += 1;
-                if (processAgentChunk(chunk)) break;
+                if (processAgentChunk(chunk)) { streamDone = true; break; }
             }
         }
 
+        if (!streamDone) throw new Error('The agent stream disconnected. Open Agent history to reconnect.');
         return {
             text: currentContentText,
             memoryUsageMeta,
@@ -1670,13 +1695,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
 async function replayAgentRun(run, { persistResult = false } = {}) {
-        const modelData = await loadModelChatState(currentModelName);
-        const botTextElement = addMessageToChatUI(currentModelName, '', 'bot-message', modelData);
+        const modelName = run.model || currentModelName;
+        const modelData = await loadModelChatState(modelName);
+        const conversationId = run.conversationId || (persistResult ? modelData.activeConversationId : null);
+        const botTextElement = addMessageToChatUI(modelName, '', 'bot-message', modelData);
         const botMessageDiv = botTextElement.parentElement;
         botMessageDiv.classList.add('streaming');
-        if (stopButton) stopButton.style.display = ['running', 'waiting_permission'].includes(run.status) ? 'flex' : 'none';
-        sendButton.style.display = ['running', 'waiting_permission'].includes(run.status) ? 'none' : 'flex';
-        isStreaming = ['running', 'waiting_permission'].includes(run.status);
+        isStreaming = true;
+        setComposerAvailability(false);
+        if (stopButton) stopButton.style.display = 'flex';
+        sendButton.style.display = 'none';
 
         try {
             if (Array.isArray(run.approvedPlans) && run.approvedPlans.length) {
@@ -1693,20 +1721,31 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 botTextElement.appendChild(audit);
             }
             const result = await streamAgentRun(run.id, botTextElement, botMessageDiv, {
+                modelName, conversationId,
                 onContextBreakdown: (breakdown) => { lastContextBreakdown = breakdown; },
                 workspaceRoot: run.workspaceRoot || null,
                 yoloMode: run.yoloMode === true,
             });
-            if (persistResult && result?.text) {
-                const latest = await loadModelChatState(currentModelName);
-                const convId = latest.activeConversationId;
-                const conversation = latest.conversations[convId];
-                conversation.messages.push({ role: 'assistant', content: result.text });
+            if (persistResult && result) {
+                const latest = await loadModelChatState(modelName);
+                const conversation = latest.conversations[conversationId];
+                if (conversation?.activeAgentRunId !== run.id) return;
+                const state = result.finalState;
+                conversation.messages.push({
+                    role: 'assistant',
+                    content: result.text || `*(Agent run ${state}.)*`,
+                    metadata: {
+                        agentRunId: run.id, agentRunState: state,
+                        failed: !result.text || state !== 'completed',
+                        partial: !!result.text && state !== 'completed',
+                    },
+                });
                 conversation.activeAgentRunId = null;
                 conversation.summary = getConversationSummary(conversation.messages);
                 conversation.lastMessageTime = Date.now();
-                await saveModelChatState(currentModelName, latest);
-                populateConversationSidebar(currentModelName, latest);
+                markConversationWorkingMemoryStale(conversation, 'assistant_response');
+                await saveModelChatState(modelName, latest);
+                if (modelName === currentModelName) populateConversationSidebar(modelName, latest);
             }
         } catch (error) {
             const errDiv = document.createElement('div');
@@ -1720,6 +1759,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             currentAbortController = null;
             currentAgentRunId = null;
             isStreaming = false;
+            setComposerAvailability(true);
             if (chatWorkflowMode === 'agent') refreshAgentRunHistory();
         }
     }
@@ -1935,9 +1975,6 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     const MAX_VISIBLE_MESSAGES = 50;
     const WARNING_THRESHOLD = 0.75; // 75% - yellow
     const CRITICAL_THRESHOLD = 0.90; // 90% - red
-    const WORKING_MEMORY_MIN_MESSAGES = 4;
-    const WORKING_MEMORY_USAGE_THRESHOLD = 0.55;
-    const WORKING_MEMORY_LONG_CHAT_MESSAGES = 10;
     const WORKING_MEMORY_RECENT_TURNS = 6;
     const WORKING_MEMORY_RELEVANT_WINDOWS = 3;
     const workingMemoryRefreshJobs = new Map();
@@ -1949,14 +1986,12 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
     // Detected context limits cache (loaded from DB, refreshed via API)
     let detectedContextLimitsCache = {};
-    // Keys refreshed at least once this session — prevents re-fetching stale 32768 DB entries
-    // more than once per session, even for models that genuinely have a 32768 context window
-    const contextLimitRefreshedThisSession = new Set();
-
     // Smart scrolling state
     let isUserScrolledUp = false;
     let scrollThreshold = 100; // pixels from bottom to consider "at bottom"
     let isStreaming = false;
+    let preparingSend = false;
+    let pageClosing = false;
     let showFullHistory = false;
 
     // Smart scroll functions
@@ -2223,7 +2258,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     function getConversationTokenCount(messages) {
         if (!Array.isArray(messages)) return 0;
         return messages.reduce((total, msg) => {
-            const contentTokens = estimateTokens(msg.content || '');
+            const contentTokens = estimateTokens(msg.role === 'assistant' ? ChatStream.answer(msg.content) : msg.content || '');
             // Add overhead for message structure (role, etc.)
             return total + contentTokens + 4;
         }, 0);
@@ -2357,7 +2392,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     function sanitizeMessageForWorkingMemoryRequest(message) {
         const next = {
             role: message?.role === 'assistant' ? 'assistant' : 'user',
-            content: String(message?.content || ''),
+            content: message?.role === 'assistant' ? ChatStream.answer(message.content) : String(message?.content || ''),
             pinned: message?.pinned === true,
         };
         const attachments = (message?.attachments || message?.images || []).map(att => ({
@@ -2395,11 +2430,8 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     async function refreshConversationWorkingMemoryState(modelName, backend, modelData, conversation, { force = false, reason = 'refresh' } = {}) {
         if (!conversation || !modelData) return null;
         const key = `${modelName}::${conversation.id}`;
-        const relevantMessages = (conversation.messages || []).filter(msg => msg && (msg.role === 'user' || msg.role === 'assistant'));
-        if (!force && relevantMessages.length < WORKING_MEMORY_MIN_MESSAGES) {
-            conversation.workingMemory = normalizeWorkingMemoryState(conversation.workingMemory);
-            return conversation.workingMemory;
-        }
+        const relevantMessages = ChatStream.promptMessages(conversation.messages);
+        if (!force && !buildConversationPromptPlan(conversation, modelData, modelName, backend).shouldRefreshWorkingMemory) return null;
 
         const existingJob = workingMemoryRefreshJobs.get(key);
         if (existingJob) {
@@ -2416,19 +2448,22 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 modelName,
                 backend,
             });
-            if (buildConversationFingerprint(conversation.messages || []) !== snapshotFingerprint) {
-                return null;
-            }
-            conversation.workingMemory = {
+            // A user may already be on the next turn. Merge only the brief into
+            // the latest matching record, never write back a stale transcript.
+            const latest = await loadModelChatState(modelName);
+            const target = latest.conversations?.[conversation.id];
+            if (!target || isStreaming || preparingSend ||
+                buildConversationFingerprint(ChatStream.promptMessages(target.messages)) !== snapshotFingerprint) return null;
+            target.workingMemory = {
                 ...nextWorkingMemory,
                 stale: false,
                 refreshReason: reason,
             };
-            await saveModelChatState(modelName, modelData);
-            if (currentModelName === modelName && modelData.activeConversationId === conversation.id) {
-                upsertConversationBriefCard(conversation);
+            await saveModelChatState(modelName, latest);
+            if (currentModelName === modelName && latest.activeConversationId === conversation.id) {
+                upsertConversationBriefCard(target);
             }
-            return conversation.workingMemory;
+            return target.workingMemory;
         })();
 
         workingMemoryRefreshJobs.set(key, job);
@@ -2495,7 +2530,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         kicker.textContent = 'Conversation Brief';
         const title = document.createElement('div');
         title.className = 'conversation-brief-title';
-        title.textContent = wm.stale ? 'Needs refresh before the next long turn' : 'Tracking the current task state';
+        title.textContent = wm.stale ? 'Refresh for an updated summary' : 'Tracking the current task state';
         const meta = document.createElement('div');
         meta.className = 'conversation-brief-meta';
         meta.textContent = `${totalMessages} messages · ${formatWorkingMemoryTimestamp(wm.lastUpdatedAt)}`;
@@ -2545,7 +2580,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
         const summary = document.createElement('div');
         summary.className = 'conversation-brief-summary';
-        summary.textContent = wm.summary || 'The app will start building a compact brief as the conversation grows.';
+        summary.textContent = wm.summary || 'A brief is generated as the context fills. You can also refresh it manually.';
         body.appendChild(summary);
 
         appendWorkingMemorySection(body, 'Goals', wm.goals);
@@ -2601,18 +2636,14 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         }
     }
 
-    function buildConversationPromptPlan(conversation, modelData) {
-        const roleMessages = (conversation?.messages || []).filter(msg => msg && (msg.role === 'user' || msg.role === 'assistant'));
-        const effectiveLimit = Math.max(1, getEffectiveContextLimit(currentModelName, modelData));
+    function buildConversationPromptPlan(conversation, modelData, model = currentModelName, backend = currentModelBackend) {
+        const roleMessages = ChatStream.promptMessages(conversation?.messages);
+        const effectiveLimit = Math.max(1, getEffectiveContextLimit(model, modelData, backend));
         const rawEstimatedTokens = getConversationTokenCount(roleMessages) + estimateTokens(modelData?.systemPrompt || '');
         const usageRatio = rawEstimatedTokens / effectiveLimit;
         const workingMemory = normalizeWorkingMemoryState(conversation?.workingMemory);
-        const shouldRefreshWorkingMemory = roleMessages.length >= WORKING_MEMORY_MIN_MESSAGES
-            && (usageRatio >= WORKING_MEMORY_USAGE_THRESHOLD
-                || roleMessages.length >= WORKING_MEMORY_LONG_CHAT_MESSAGES
-                || (workingMemory.stale && hasWorkingMemoryContent(workingMemory)));
-        const useWorkingMemory = hasWorkingMemoryContent(workingMemory)
-            && (usageRatio >= WORKING_MEMORY_USAGE_THRESHOLD || roleMessages.length >= WORKING_MEMORY_LONG_CHAT_MESSAGES);
+        const shouldRefreshWorkingMemory = ChatStream.needsBrief(usageRatio, roleMessages.length, workingMemory.sourceMessageCount);
+        const useWorkingMemory = hasWorkingMemoryContent(workingMemory) && usageRatio >= ChatStream.briefThreshold;
 
         if (!useWorkingMemory) {
             return {
@@ -3388,8 +3419,10 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         try {
             const key = getModelStorageKey(modelToLoad);
             const legacyKey = getLegacyModelStorageKey(modelToLoad);
-            const storageResult = await chrome.storage.local.get([key, legacyKey]);
-            console.log('[OllamaBro] loadModelChatState - Keys used:', { key, legacyKey }, 'Data loaded from storage:', storageResult);
+            const storageResult = await chrome.storage.local.get(key);
+            if (!isModelChatStateObject(storageResult[key])) {
+                Object.assign(storageResult, await chrome.storage.local.get(legacyKey));
+            }
 
             let modelSpecificData = storageResult[key];
             let loadedFromLegacy = false;
@@ -3401,12 +3434,6 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             }
 
             if (modelSpecificData && typeof modelSpecificData === 'object') {
-                try {
-                    console.log(`Raw chat state loaded for ${modelToLoad}:`, JSON.parse(JSON.stringify(modelSpecificData)));
-                } catch (e) {
-                    console.warn(`[OllamaBro] loadModelChatState - Could not stringify modelSpecificData for logging for model ${modelToLoad}:`, modelSpecificData);
-                }
-
                 const normalized = normalizeModelChatState(modelSpecificData);
                 if (loadedFromLegacy || normalized.changed) {
                     console.log(`[OllamaBro] loadModelChatState - Migrating chat state for ${modelToLoad} to safe storage key`);
@@ -3430,12 +3457,15 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     function trimConversationMessages(conversation) {
         if (!conversation?.messages) return;
         if (conversation.messages.length > MAX_MESSAGES_PER_CONVERSATION) {
-            conversation.messages = conversation.messages.slice(-MAX_MESSAGES_PER_CONVERSATION);
+            const dropped = conversation.messages.length - MAX_MESSAGES_PER_CONVERSATION;
+            conversation.messages = conversation.messages.slice(dropped);
+            if (conversation.workingMemory) {
+                conversation.workingMemory.sourceMessageCount = Math.max(0, (conversation.workingMemory.sourceMessageCount || 0) - dropped);
+            }
         }
     }
 
     async function saveModelChatState(modelToSave, modelData) {
-        console.log('[OllamaBro] saveModelChatState - Attempting to save for model:', modelToSave, 'Data:', modelData);
         if (!chrome.storage || !chrome.storage.local) {
             console.warn('Chrome storage API not available.');
             return;
@@ -3551,7 +3581,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         downloadMessage(markdownContent, filename, 'text/markdown;charset=utf-8');
     }
 
-    function renderMarkdownWithThinking(text, isStreaming = false) {
+    function renderMarkdownWithThinking(text, isStreaming = false, skipHighlight = false) {
         if (typeof text !== 'string' || text === null) text = '';
 
         // Parse think blocks - Deepseek R1 uses <think> tags
@@ -3563,12 +3593,9 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         let processedText = text.replace(thinkRegex, (match, content) => {
             const index = thinkBlocks.length;
             thinkBlocks.push(content.trim());
-            console.log(`[Thinking] Found think block #${index}, length: ${content.length}`);
             // Use a special span that won't be affected by markdown/DOMPurify
             return `<span class="thinking-placeholder" data-index="${index}"></span>`;
         });
-
-        console.log(`[Thinking] Total think blocks found: ${thinkBlocks.length}`);
 
         // Render markdown on the text (now without think blocks)
         let htmlContent;
@@ -3594,12 +3621,10 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
         // Replace thinking placeholders with actual thinking boxes
         const placeholders = container.querySelectorAll('.thinking-placeholder');
-        console.log(`[Thinking] Placeholders found in DOM: ${placeholders.length}`);
 
         placeholders.forEach(placeholder => {
             const index = parseInt(placeholder.getAttribute('data-index'));
             if (thinkBlocks[index]) {
-                console.log(`[Thinking] Creating box for block #${index}`);
                 const thinkingBox = createThinkingBoxElement(thinkBlocks[index], isStreaming);
                 placeholder.replaceWith(thinkingBox);
             } else {
@@ -3628,7 +3653,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         });
 
         // Apply syntax highlighting (skip thinking boxes)
-        if (typeof hljs !== 'undefined') {
+        if (!skipHighlight && typeof hljs !== 'undefined') {
             container.querySelectorAll('pre code').forEach(block => {
                 // Skip if inside thinking box
                 if (!block.closest('.thinking-content')) {
@@ -3936,6 +3961,12 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         const normalized = message.toLowerCase();
         const displayModel = modelName || 'This model';
 
+        if (normalized.includes('requires more system memory')) {
+            return message + ' Clear the Context override in Settings, unload other models, or select a smaller model.';
+        }
+        if (normalized.includes('does not support chat')) {
+            return displayModel + ' cannot chat. Choose a chat model such as Qwen or Gemma.';
+        }
         if (normalized.includes('403') && normalized.includes('requires a subscription')) {
             return `${displayModel} is visible in Ollama, but Ollama denied the chat request for this specific cloud model. Your cloud usage may still be available; this usually means the model itself is gated behind a paid subscription or premium access on Ollama's side. Try another cloud model or upgrade your Ollama plan.`;
         }
@@ -3968,23 +3999,17 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     }
 
     // --- Pin Message Helpers ---
-    function createPinButton(messageDiv, messageIndex) {
+    function createPinButton(messageDiv, messageIndex, modelData) {
         const pinButton = document.createElement('button');
         pinButton.classList.add('action-button', 'pin-button');
         pinButton.title = 'Pin message (keeps it in context)';
         pinButton.appendChild(createLucideIcon('pin', 16));
 
-        // Check if message is already pinned
-        (async () => {
-            const md = await loadModelChatState(currentModelName);
-            const convId = md.activeConversationId;
-            const msg = md.conversations[convId]?.messages[messageIndex];
-            if (msg?.pinned) {
-                pinButton.classList.add('active');
-                pinButton.title = 'Unpin message';
-                messageDiv.classList.add('pinned');
-            }
-        })();
+        if (modelData?.conversations?.[modelData.activeConversationId]?.messages?.[messageIndex]?.pinned) {
+            pinButton.classList.add('active');
+            pinButton.title = 'Unpin message';
+            messageDiv.classList.add('pinned');
+        }
 
         pinButton.addEventListener('click', async (e) => {
             e.stopPropagation();
@@ -4146,7 +4171,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             actionsDiv.appendChild(editButton);
 
             // Pin Button (user message)
-            const pinButton = createPinButton(messageDiv, messageIndex);
+            const pinButton = createPinButton(messageDiv, messageIndex, modelDataForFilename);
             actionsDiv.appendChild(pinButton);
 
             actionsDiv.appendChild(createForkButton(messageDiv));
@@ -4215,7 +4240,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
             // Pin Button (bot message)
             if (messageIndex >= 0) {
-                const pinButton = createPinButton(messageDiv, messageIndex);
+                const pinButton = createPinButton(messageDiv, messageIndex, modelDataForFilename);
                 actionsDiv.appendChild(pinButton);
             }
 
@@ -4239,11 +4264,6 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     function updateBotMessageInUI(botTextElement, newContentChunk, streaming = false) {
         const previousRawFullText = botTextElement.dataset.fullMessage || '';
         const currentRawFullText = previousRawFullText + newContentChunk;
-
-        // Debug: Log if we see think tags in the content
-        if (newContentChunk.includes('<think') || newContentChunk.includes('</think>')) {
-            console.log('[Thinking] Received chunk with think tag:', newContentChunk.substring(0, 100));
-        }
 
         botTextElement.innerHTML = '';
         const fragment = renderMarkdownWithThinking(currentRawFullText, streaming);
@@ -4363,6 +4383,10 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 text: `${metadata.promptTokens}`,
                 title: promptTitle
             });
+        }
+
+        if (metadata.retriedWithoutThinking) {
+            items.push({ icon: 'refresh-cw', text: 'Retried', title: 'The model only reasoned on the first attempt. Retried with thinking off.' });
         }
 
         if (metadata.thinkingTokens) {
@@ -5581,7 +5605,6 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             };
 
             delete detectedContextLimitsCache[cacheKey];
-            contextLimitRefreshedThisSession.delete(cacheKey);
 
             if (currentModelBackend === 'llamacpp' && currentLlamaCppPath === model.path) {
                 statusEl.textContent = 'Saved. Reloading active model...';
@@ -6082,19 +6105,10 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             systemPromptInput.value = prompt;
             updateSystemPromptTokenCount();
 
-            // Load context limit - show override if set, otherwise show detected value
-            const contextLimit = modelData.contextLimitOverride;
-            if (contextLimit && contextLimit > 0) {
-                contextLimitInput.value = contextLimit;
-            } else {
-                // Try to get detected value
-                const detected = await getOrFetchContextLimit(currentModelName, currentModelBackend, currentModelBackend === 'llamacpp' ? currentLlamaCppPath : null);
-                if (detected) {
-                    contextLimitInput.value = detected;
-                } else {
-                    contextLimitInput.value = '';
-                }
-            }
+            // An empty input means auto. Displaying a detected value here made
+            // Save silently pin it as a runner allocation.
+            contextLimitInput.value = modelData.contextLimitOverride || '';
+            await getOrFetchContextLimit(currentModelName, currentModelBackend, currentLlamaCppPath);
             updateContextLimitInfo();
 
             // Load model params (always populate so inputs are ready when section expands)
@@ -6508,16 +6522,12 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
     function updateContextLimitInfo() {
         const isCloud = isCloudModel(currentModelName);
-        const cacheKey = `${currentModelBackend || 'ollama'}:${currentModelName}`;
+        const cacheKey = getContextCacheKey(currentModelName);
         const detected = detectedContextLimitsCache[cacheKey];
-        
-        if (detected) {
-            contextLimitInfo.textContent = `Auto-detected: ${formatContextLimit(detected)} tokens. Override above or set to 0 to use detected.`;
-        } else {
-            const autoLimit = isCloud ? formatContextLimit(CLOUD_CONTEXT_LIMIT) : formatContextLimit(DEFAULT_CONTEXT_LIMIT);
-            const modelType = isCloud ? 'cloud' : 'local';
-            contextLimitInfo.textContent = `Auto-detecting: ${autoLimit} (${modelType} model). Set to 0 or leave empty for auto.`;
-        }
+        const description = isCloud ? 'Cloud estimate' : detected ? 'Runner context' : 'Estimate until loaded';
+        const limit = isCloud ? CLOUD_CONTEXT_LIMIT : detected || DEFAULT_CONTEXT_LIMIT;
+        contextLimitInfo.textContent = description + ' · ' + limit.toLocaleString() +
+            ' tokens. Leave blank for automatic context. Larger overrides use more memory.';
     }
 
     async function saveSystemPrompt() {
@@ -7349,6 +7359,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     }
 
     async function triggerLLMCompletion(modelData, responseVersionState = null) {
+        if (isStreaming) return;
         const activeConvId = modelData.activeConversationId;
         const currentConversation = modelData.conversations[activeConvId];
 
@@ -7362,8 +7373,10 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
         // Track if content has started arriving for gap-filling loading state
         let contentHasStarted = false;
+        const requestModel = currentModelName;
+        const requestBackend = currentModelBackend;
+        const isAgentRequest = agentModeEnabled;
         let shouldQueueWorkingMemoryRefresh = false;
-        let workingMemoryConversationId = currentConversation?.id || null;
 
         const botTextElement = addMessageToChatUI(currentModelName, '', 'bot-message', modelData);
         const botMessageDiv = botTextElement.parentElement;
@@ -7403,26 +7416,9 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         try {
             console.log(`Sending to /proxy/api/chat with model: ${currentModelName} for streaming.`);
 
-            let promptPlan = {
-                selectedMessages: (currentConversation.messages || []).filter(msg => msg && (msg.role === 'user' || msg.role === 'assistant')),
-                useWorkingMemory: false,
-                shouldRefreshWorkingMemory: false,
-                usageRatio: 0,
-                droppedMessageCount: 0,
-            };
-            if (chatWorkflowMode !== 'agent') {
-                const initialPromptPlan = buildConversationPromptPlan(currentConversation, modelData);
-                if (initialPromptPlan.shouldRefreshWorkingMemory) {
-                    try {
-                        await refreshConversationWorkingMemoryState(currentModelName, currentModelBackend, modelData, currentConversation, {
-                            reason: 'pre_send',
-                        });
-                    } catch (err) {
-                        console.warn('[WorkingMemory] Pre-send refresh failed:', err.message);
-                    }
-                }
-                promptPlan = buildConversationPromptPlan(currentConversation, modelData);
-            }
+            const promptPlan = isAgentRequest
+                ? { selectedMessages: ChatStream.promptMessages(currentConversation.messages) }
+                : buildConversationPromptPlan(currentConversation, modelData);
             const latestUserMessage = [...currentConversation.messages].reverse().find(m => m.role === 'user');
             const attachmentQuery = latestUserMessage?.content || '';
             const sourceMessages = promptPlan.selectedMessages;
@@ -7434,16 +7430,11 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             });
 
             // Prepare messages for API - convert attachment data for Ollama format
-            const stripThinkingBlocksForModelInput = (content) => {
-                if (typeof content !== 'string') return content;
-                return content.replace(/<\s*think[^>]*>[\s\S]*?<\/\s*think\s*>\n*/gi, '').trim();
-            };
-
             const apiMessages = sourceMessages
                 .filter(m => m.role === 'user' || m.role === 'assistant')
                 .map(message => {
                     let content = message.role === 'assistant'
-                        ? stripThinkingBlocksForModelInput(message.content)
+                        ? ChatStream.answer(message.content)
                         : message.content;
                     let images = undefined;
 
@@ -7527,11 +7518,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
             // Attach non-null model params as Ollama options
             const p = modelData.params || {};
-            if (currentModelBackend !== 'llamacpp') {
-                requestBody.think = p.think === true;
-            } else if (typeof p.think === 'boolean') {
-                requestBody.think = p.think;
-            }
+            requestBody.think = p.think === true;
             const options = {};
             if (p.temperature != null) options.temperature = p.temperature;
             if (p.top_p != null) options.top_p = p.top_p;
@@ -7545,10 +7532,8 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             }
             if (Object.keys(options).length > 0) requestBody.options = options;
 
-            console.log('Request body for Ollama:', JSON.stringify(requestBody, null, 2));
-
             // --- Agent Mode Branch ---
-            if (agentModeEnabled) {
+            if (isAgentRequest) {
                 const configuredMaxSteps = Number.isInteger(agentConfig?.maxSteps) && agentConfig.maxSteps > 0
                     ? agentConfig.maxSteps : 15;
                 const configuredMaxComputeSteps = Number.isInteger(agentConfig?.maxComputeSteps) && agentConfig.maxComputeSteps > 0
@@ -7557,6 +7542,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 const memoryPolicy = activeMemoryMode;
                 const agentBody = {
                     messages: apiMessages,
+                    conversationId: activeConvId,
                     model: currentModelName,
                     backend: currentModelBackend,
                     maxSteps: configuredMaxSteps,
@@ -7570,6 +7556,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                     _memoryPolicy: memoryPolicy,
                     _skillsPolicy: pendingSkillName ? 'manual' : getActiveSkillsPolicy()
                 };
+                if (requestBody._path) agentBody._path = requestBody._path;
                 if (requestBody.options) agentBody.options = requestBody.options;
                 if (requestBody.think !== undefined) agentBody.think = requestBody.think;
                 if (researchPolicy === 'web') agentBody._webSearch = true;
@@ -7590,11 +7577,19 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 });
                 if (!runResponse.ok) throw new Error(`Agent API Error: ${runResponse.status}`);
                 const runRecord = await runResponse.json();
+                currentAgentRunId = runRecord.id;
+                if (currentAbortController.signal.aborted) {
+                    await fetch(PROXY_BASE + '/api/agent/runs/' + encodeURIComponent(runRecord.id) + '/cancel', { method: 'POST' });
+                    currentAbortController.signal.throwIfAborted();
+                }
                 currentConversation.activeAgentRunId = runRecord.id;
-                await saveModelChatState(currentModelName, modelData);
+                await saveModelChatState(requestModel, modelData);
+                currentAbortController.signal.throwIfAborted();
                 if (loadingIndicator) loadingIndicator.style.display = 'none';
                 contentHasStarted = true;
                 const agentResult = await streamAgentRun(runRecord.id, botTextElement, botMessageDiv, {
+                    conversationId: activeConvId,
+                    modelName: requestModel,
                     onSearchEvent: (searchEvent) => {
                         if (searchStepEl) updateSearchStepWithResults(searchStepEl, searchEvent);
                     },
@@ -7622,13 +7617,12 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                     role: 'assistant',
                     content: finalText || (wasCancelled ? '*(Agent run cancelled.)*' : fallbackAgentText)
                 };
-                if (wasCancelled) {
-                    messageToSave.metadata = {
-                        ...(messageToSave.metadata || {}),
-                        agentRunState: 'cancelled',
-                        partial: !!finalText,
-                    };
-                }
+                messageToSave.metadata = {
+                    agentRunId: runRecord.id,
+                    agentRunState: agentFinalState,
+                    failed: !finalText || agentFinalState !== 'completed',
+                    partial: !!finalText && agentFinalState !== 'completed',
+                };
                 if (agentMemoryMeta?.used?.length) {
                     messageToSave.metadata = {
                         ...(messageToSave.metadata || {}),
@@ -7654,8 +7648,8 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 }
 
                 // Auto-extract memories from agent exchange (fire-and-forget)
-                if (!wasCancelled && memoryPolicy === 'inject_and_extract' && lastUserMsg && finalText) {
-                    triggerMemoryExtraction(lastUserMsg.content, finalText);
+                if (agentFinalState === 'completed' && memoryPolicy === 'inject_and_extract' && lastUserMsg && finalText) {
+                    triggerMemoryExtraction(lastUserMsg.content, finalText, requestModel, requestBackend, activeConvId);
                 }
 
                 currentConversation.activeAgentRunId = null;
@@ -7669,216 +7663,112 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 ? `${PROXY_BASE}/api/llamacpp/chat`
                 : `${PROXY_BASE}/proxy/api/chat`;
 
-            const response = await fetch(chatEndpoint, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(requestBody),
-                signal: currentAbortController.signal // Add abort signal
-            });
-
-            if (!response.ok) {
-                const errorText = await response.text().catch(() => 'Failed to get error text from non-OK response.');
-                console.error('Ollama API Error (stream):', response.status, errorText);
-                throw new Error(`Ollama API Error: ${response.status} ${errorText || response.statusText}`);
-            }
-
-            if (!response.body) {
-                throw new Error('ReadableStream not available in response body.');
-            }
-
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let done = false;
-
-            console.log('Starting to read stream...');
-            let accumulatedThinking = '';
             let accumulatedContent = '';
-            let hasThinking = false;
-            let messageMetadata = null;
+            let accumulatedThinking = '';
             let memoryUsageMeta = null;
-            let streamBuf = '';
-            let finalDoneReason = null;
+            let terminal;
+            let retried = false;
+            const displayText = () => accumulatedThinking
+                ? '<think>\n' + accumulatedThinking + '\n</think>\n\n' + accumulatedContent
+                : accumulatedContent;
+            const render = (final = false) => {
+                const text = displayText();
+                botTextElement.dataset.fullMessage = text;
+                const thinking = !final && accumulatedThinking && !accumulatedContent.trim();
+                const trace = thinking && botTextElement.querySelector('.thinking-content code');
+                if (trace) trace.textContent = accumulatedThinking;
+                else botTextElement.replaceChildren(renderMarkdownWithThinking(text, !!thinking, !final));
+                if (!isUserScrolledUp) chatContainer.scrollTop = chatContainer.scrollHeight;
+            };
 
-            while (!done) {
-                const { value, done: readerDone } = await reader.read();
-                done = readerDone;
-                if (value) {
-                    streamBuf += decoder.decode(value, { stream: true });
-                    const lines = streamBuf.split('\n');
-                    streamBuf = lines.pop(); // hold back any incomplete trailing line
-                    for (const jsonStr of lines) {
-                        if (!jsonStr.trim()) continue;
-                        try {
-                            const jsonResponse = JSON.parse(jsonStr);
-                            console.log('Parsed JSON response:', jsonResponse); // Log parsed object
-
-                            // Handle search event (emitted before model response)
-                            if (jsonResponse._searchEvent) {
-                                if (searchStepEl) {
-                                    updateSearchStepWithResults(searchStepEl, jsonResponse._searchEvent);
-                                }
-                                continue;
+            while (true) {
+                const response = await fetch(chatEndpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestBody),
+                    signal: currentAbortController.signal
+                });
+                if (!response.ok) {
+                    const errorText = await response.text().catch(() => response.statusText);
+                    throw new Error('Ollama API Error: ' + response.status + ' ' + errorText);
+                }
+                let lastPaint = -Infinity;
+                let reasoningStart = null;
+                let reasoningLimit = false;
+                try {
+                    terminal = await ChatStream.read(response.body, chunk => {
+                        if (chunk._searchEvent && searchStepEl) updateSearchStepWithResults(searchStepEl, chunk._searchEvent);
+                        if (chunk._contextBreakdown) lastContextBreakdown = chunk._contextBreakdown;
+                        if (chunk._memoryEvent) memoryUsageMeta = chunk._memoryEvent;
+                        if (!chunk.message) return;
+                        accumulatedThinking += chunk.message.thinking || '';
+                        accumulatedContent += chunk.message.content || '';
+                        if (!contentHasStarted && (accumulatedContent || accumulatedThinking)) {
+                            contentHasStarted = true;
+                            if (loadingIndicator) loadingIndicator.style.display = 'none';
+                            if (searchStepEl && !searchStepEl.classList.contains('search-step-done')) {
+                                searchStepEl.remove();
+                                searchStepEl = null;
                             }
-
-                            // Handle context breakdown (emitted before model response)
-                            if (jsonResponse._contextBreakdown) {
-                                lastContextBreakdown = jsonResponse._contextBreakdown;
-                                console.log('[Context] Breakdown from proxy:', lastContextBreakdown);
-                                continue;
-                            }
-
-                            if (jsonResponse._memoryEvent) {
-                                memoryUsageMeta = jsonResponse._memoryEvent;
-                                continue;
-                            }
-
-                            // Handle thinking content (Deepseek R1 style)
-                            if (jsonResponse.message && typeof jsonResponse.message.thinking === 'string') {
-                                accumulatedThinking += jsonResponse.message.thinking;
-                                hasThinking = true;
-                                console.log('Accumulated thinking:', accumulatedThinking.substring(0, 100) + '...');
-                            }
-
-                            // Handle regular content
-                            if (jsonResponse.message && typeof jsonResponse.message.content === 'string') {
-                                accumulatedContent += jsonResponse.message.content;
-                                console.log('Accumulated content:', accumulatedContent.substring(0, 100) + '...');
-                            }
-
-                            // Hide loading indicator when content first starts arriving (gap-filling)
-                            if (!contentHasStarted && (accumulatedContent || accumulatedThinking)) {
-                                contentHasStarted = true;
-                                if (loadingIndicator) {
-                                    loadingIndicator.style.display = 'none';
-                                }
-                                // If search step is still showing spinner (no _searchEvent arrived), remove it
-                                if (searchStepEl && !searchStepEl.classList.contains('search-step-done')) {
-                                    searchStepEl.remove();
-                                    searchStepEl = null;
-                                }
-                            }
-
-                            // Update UI with combined content
-                            if (jsonResponse.message && (typeof jsonResponse.message.content === 'string' || typeof jsonResponse.message.thinking === 'string')) {
-                                // Combine thinking and content with think tags for display
-                                let displayText = '';
-                                if (hasThinking && accumulatedThinking) {
-                                    displayText += `<think>\n${accumulatedThinking}\n</think>\n\n`;
-                                }
-                                displayText += accumulatedContent;
-
-                                botTextElement.innerHTML = '';
-                                // Pass true for isStreaming to auto-expand the thinking box
-                                const fragment = renderMarkdownWithThinking(displayText, true);
-                                botTextElement.appendChild(fragment);
-                                botTextElement.dataset.fullMessage = displayText;
-
-                                chatContainer.scrollTop = chatContainer.scrollHeight;
-                            } else {
-                                console.log('jsonResponse.message.content/thinking is missing or not a string.');
-                                // It's possible for 'done' messages to have no content, which is fine.
-                                if (!jsonResponse.done) {
-                                    console.warn('Received a non-done chunk without message content.');
-                                }
-                            }
-
-                            if (jsonResponse.done) {
-                                console.log('Stream finished by Ollama (jsonResponse.done is true)');
-                                finalDoneReason = jsonResponse.done_reason || jsonResponse.doneReason || null;
-                                done = true;
-                                // Swap stop → send when streaming completes
-                                if (stopButton) { stopButton.style.display = 'none'; }
-                                sendButton.style.display = 'flex';
-                                if (botMessageDiv) {
-                                    botMessageDiv.classList.remove('streaming');
-                                }
-
-                                // Capture metrics from final response
-                                if (jsonResponse.eval_count !== undefined) {
-                                    // Use eval_duration if available, otherwise fall back to total_duration
-                                    const durationNs = jsonResponse.eval_duration || jsonResponse.total_duration;
-                                    const duration = durationNs ? (durationNs / 1e9).toFixed(2) : null;
-                                    // Calculate speed: tokens / seconds (duration is in nanoseconds)
-                                    let speed = null;
-                                    if (durationNs && durationNs > 0 && jsonResponse.eval_count > 0) {
-                                        const durationSeconds = durationNs / 1e9;
-                                        speed = (jsonResponse.eval_count / durationSeconds).toFixed(1);
-                                    }
-
-                                    // Estimate thinking tokens (rough approximation: ~4 chars per token)
-                                    const thinkingTokens = hasThinking && accumulatedThinking
-                                        ? Math.ceil(accumulatedThinking.length / 4)
-                                        : null;
-
-                                    // Capture estimated prompt tokens for comparison
-                                    const estimatedPromptTokens = getConversationTokenCount(currentConversation.messages) + estimateTokens(modelData.systemPrompt);
-
-                                    messageMetadata = {
-                                        tokens: jsonResponse.eval_count,
-                                        promptTokens: jsonResponse.prompt_eval_count,
-                                        estimatedPromptTokens: estimatedPromptTokens,
-                                        thinkingTokens: thinkingTokens,
-                                        speed: speed,
-                                        duration: duration
-                                    };
-                                    console.log('Message metadata captured:', messageMetadata);
-                                    console.log('Raw API values:', {
-                                        eval_count: jsonResponse.eval_count,
-                                        eval_duration: jsonResponse.eval_duration,
-                                        prompt_eval_count: jsonResponse.prompt_eval_count,
-                                        total_duration: jsonResponse.total_duration
-                                    });
-                                }
-                            }
-                        } catch (e) {
-                            console.warn('Failed to parse JSON chunk from stream:', jsonStr, e);
                         }
+                        const now = performance.now();
+                        if (now - lastPaint < 80) return;
+                        lastPaint = now;
+                        if ((accumulatedThinking || /<think>/i.test(accumulatedContent)) && !ChatStream.answer(accumulatedContent)) {
+                            reasoningStart ??= now;
+                            if (now - reasoningStart >= 120000) {
+                                reasoningLimit = true;
+                                throw new Error('The model spent two minutes reasoning without an answer.');
+                            }
+                        }
+                        render();
+                    });
+                } catch (error) {
+                    render(true);
+                    if (!reasoningLimit || !requestBody.think || currentAbortController.signal.aborted) throw error;
+                }
+
+                if (ChatStream.answer(accumulatedContent)) break;
+                const hadReasoning = accumulatedThinking.trim() || /<think>/i.test(accumulatedContent);
+                if (hadReasoning && requestBody.think && !currentAbortController.signal.aborted) {
+                    // One recovery attempt, respecting explicit output limits. Do not save memory twice.
+                    requestBody.think = false;
+                    delete requestBody._saveToMemory;
+                    retried = true;
+                    accumulatedThinking = accumulatedContent = '';
+                    contentHasStarted = false;
+                    botTextElement.replaceChildren();
+                    botTextElement.dataset.fullMessage = '';
+                    if (loadingIndicator) {
+                        loadingIndicator.style.display = 'block';
+                        loadingIndicator.textContent = 'No answer yet. Retrying once with thinking off…';
                     }
+                    continue;
                 }
-            }
-            console.log('Stream reading complete.');
-
-            // Detect "only thinking, no response" — Qwen3 and similar reasoning models on
-            // llama.cpp sometimes stop after the thinking phase without generating actual content.
-            // Handles both paths: reasoning_content field (hasThinking) and raw <think> tags in content.
-            const contentMinusThink = accumulatedContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-            const onlyThinkingGenerated = (hasThinking && accumulatedThinking && !accumulatedContent.trim())
-                || (!hasThinking && !contentMinusThink && /<think>/i.test(accumulatedContent));
-            if (onlyThinkingGenerated) {
-                console.warn('[Stream] Only thinking generated — no actual content from model. Showing fallback note.');
-                const note = finalDoneReason === 'length'
-                    ? '*(No response was generated — the model used its max-token budget during thinking. Increase Settings -> Model Parameters -> Max Tokens, clear the value to use the model default, or reduce context length.)*'
-                    : '*(No response was generated — the model stopped after its thinking phase. Try rephrasing your message, increasing Max Tokens, or reducing context length.)*';
-                // Set accumulatedContent so finalBotMessageToSave builds cleanly
-                if (hasThinking) {
-                    accumulatedContent = note; // thinking is in accumulatedThinking
-                } else {
-                    accumulatedContent += '\n\n' + note; // raw <think> path — keep tags for saving
-                }
-                const displayText = hasThinking
-                    ? `<think>\n${accumulatedThinking}\n</think>\n\n${note}`
-                    : accumulatedContent;
-                botTextElement.innerHTML = '';
-                botTextElement.appendChild(renderMarkdownWithThinking(displayText, false));
-                botTextElement.dataset.fullMessage = displayText;
+                render(true);
+                throw new Error(terminal?.done_reason === 'length'
+                    ? 'The token budget ran out before an answer. Clear Max Tokens or shorten the prompt.'
+                    : hadReasoning ? 'The model returned only reasoning. Try a shorter prompt or another model.'
+                        : 'The model returned an empty reply. Try Regenerate.');
             }
 
-            // Build final message with thinking if present
-            let finalBotMessageToSave = '';
-            if (hasThinking && accumulatedThinking) {
-                finalBotMessageToSave = `<think>\n${accumulatedThinking}\n</think>\n\n${accumulatedContent}`;
-            } else {
-                finalBotMessageToSave = accumulatedContent;
+            const durationNs = terminal.eval_duration || terminal.total_duration;
+            const messageMetadata = {
+                tokens: terminal.eval_count,
+                promptTokens: terminal.prompt_eval_count,
+                estimatedPromptTokens: getConversationTokenCount(sourceMessages) + estimateTokens(modelData.systemPrompt),
+                thinkingTokens: accumulatedThinking ? Math.ceil(accumulatedThinking.length / 4) : null,
+                speed: durationNs && terminal.eval_count ? (terminal.eval_count * 1e9 / durationNs).toFixed(1) : null,
+                duration: durationNs ? (durationNs / 1e9).toFixed(2) : null,
+                retriedWithoutThinking: retried,
+            };
+            if (terminal.done_reason === 'length') {
+                messageMetadata.partial = true;
+                accumulatedContent += '\n\n*Reply cut short by the token limit. Ask to continue or adjust Max Tokens.*';
             }
-
-            // Update the dataset to ensure consistency
-            botTextElement.dataset.fullMessage = finalBotMessageToSave;
-            const messageToSave = { role: 'assistant', content: finalBotMessageToSave };
-            if (messageMetadata) {
-                messageToSave.metadata = messageMetadata;
-            }
+            render(true);
+            const finalBotMessageToSave = displayText();
+            const messageToSave = { role: 'assistant', content: finalBotMessageToSave, metadata: messageMetadata };
             if (Array.isArray(responseVersionState?.alternatives) && responseVersionState.alternatives.length) {
                 messageToSave.alternatives = responseVersionState.alternatives.map(normalizeMessageVersion);
             }
@@ -7892,7 +7782,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             currentConversation.summary = getConversationSummary(currentConversation.messages);
             currentConversation.lastMessageTime = Date.now();
             markConversationWorkingMemoryStale(currentConversation, 'assistant_response');
-            shouldQueueWorkingMemoryRefresh = true;
+            shouldQueueWorkingMemoryRefresh = !messageMetadata.partial;
             const savedMessageIndex = currentConversation.messages.length - 1;
             botMessageDiv.dataset.messageIndex = String(savedMessageIndex);
             renderMessageMetadata(botMessageDiv, messageToSave, savedMessageIndex);
@@ -7902,18 +7792,27 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             upsertConversationBriefCard(currentConversation);
 
             // Auto-extract memories from this exchange (fire-and-forget)
-            if ((activeMemoryMode !== 'off' || memoryAutoExtract) && lastUserMsg) {
-                triggerMemoryExtraction(lastUserMsg.content, accumulatedContent);
+            if (activeMemoryMode !== 'off' && memoryAutoExtract && lastUserMsg && !messageMetadata?.partial) {
+                triggerMemoryExtraction(lastUserMsg.content, ChatStream.answer(accumulatedContent), requestModel, requestBackend, activeConvId);
             }
 
+            if (requestBackend === 'ollama' && !modelData.contextLimitOverride &&
+                !detectedContextLimitsCache[getContextCacheKey(requestModel, requestBackend)]) {
+                await getOrFetchContextLimit(requestModel, requestBackend);
+            }
             // Update context indicator after receiving response (pass real token count if available)
             await updateContextIndicator(currentConversation.messages, modelData.systemPrompt, modelData, messageMetadata?.promptTokens || null);
 
         } catch (error) {
-            if (error.name === 'AbortError') {
+            // A renderer reload disconnects the stream but leaves a durable run alive.
+            if (pageClosing && isAgentRequest) return;
+            if (currentAbortController?.signal.aborted) {
+                if (isAgentRequest) currentConversation.activeAgentRunId = null;
                 // User stopped generation — save whatever was streamed so far, no error shown
                 console.log('Request aborted by user');
-                const partialContent = botTextElement ? (botTextElement.dataset.fullMessage || '').trim() : '';
+                const streamed = botTextElement?.dataset.fullMessage?.trim();
+                const partialContent = streamed || (isAgentRequest ? '*(Agent run cancelled.)*' : '*(Stopped before a reply arrived.)*');
+                if (!streamed) botTextElement.appendChild(renderMarkdownWithThinking(partialContent));
                 if (partialContent) {
                     const partialMessage = { role: 'assistant', content: partialContent };
                     if (Array.isArray(responseVersionState?.alternatives) && responseVersionState.alternatives.length) {
@@ -7923,7 +7822,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                     currentConversation.summary = getConversationSummary(currentConversation.messages);
                     currentConversation.lastMessageTime = Date.now();
                     markConversationWorkingMemoryStale(currentConversation, 'assistant_response');
-                    shouldQueueWorkingMemoryRefresh = true;
+                    partialMessage.metadata = { partial: true, failed: isAgentRequest || !streamed };
                     const savedMessageIndex = currentConversation.messages.length - 1;
                     botMessageDiv.dataset.messageIndex = String(savedMessageIndex);
                     renderMessageMetadata(botMessageDiv, partialMessage, savedMessageIndex);
@@ -7931,25 +7830,19 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 }
             } else {
                 console.error('Error in triggerLLMCompletion:', error);
-                let errorMessage = 'Error communicating with the model. Please check the proxy server and Ollama status.';
+                let errorMessage = error.message || 'The connection to the model failed.';
 
-                if (error.message && error.message.includes('Ollama API Error')) {
-                    errorMessage = formatOllamaApiErrorMessage(error.message, { modelName: currentModelName });
+                if (error.message?.includes('Ollama API Error')) {
+                    errorMessage = formatOllamaApiErrorMessage(error.message, { modelName: requestModel });
 
-                    // Handle vision model specific errors
-                    if (selectedFiles.length > 0 && (
-                        error.message.includes('exit status 2') ||
-                        error.message.includes('runner process has terminated') ||
-                        error.message.includes('500')
-                    )) {
-                        errorMessage = `This model (${currentModelName}) may not support images. Try a vision model like LLaVA instead.`;
-                        console.warn(`[Vision Error] Model ${currentModelName} failed with images:`, error.message);
+                    if (error.message.includes('does not support image input')) {
+                        errorMessage = requestModel + ' cannot process images. Select a vision model or remove the image.';
                     }
                 }
 
                 updateBotMessageInUI(botTextElement, `\n\n[Error: ${errorMessage}]`);
                 const currentBotContent = botTextElement.dataset.fullMessage || botTextElement.textContent || '';
-                const errorMessageToSave = { role: 'assistant', content: currentBotContent };
+                const errorMessageToSave = { role: 'assistant', content: currentBotContent, metadata: { failed: true } };
                 if (Array.isArray(responseVersionState?.alternatives) && responseVersionState.alternatives.length) {
                     errorMessageToSave.alternatives = responseVersionState.alternatives.map(normalizeMessageVersion);
                 }
@@ -7957,7 +7850,6 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 currentConversation.summary = getConversationSummary(currentConversation.messages);
                 currentConversation.lastMessageTime = Date.now();
                 markConversationWorkingMemoryStale(currentConversation, 'assistant_response');
-                shouldQueueWorkingMemoryRefresh = true;
                 const savedMessageIndex = currentConversation.messages.length - 1;
                 botMessageDiv.dataset.messageIndex = String(savedMessageIndex);
                 renderMessageMetadata(botMessageDiv, errorMessageToSave, savedMessageIndex);
@@ -7971,7 +7863,18 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 searchStepEl.remove();
             }
 
-            // Reset streaming flag
+            // Persist before the composer unlocks so a fast follow-up sees this turn.
+            const latest = await loadModelChatState(requestModel);
+            const target = latest.conversations?.[activeConvId];
+            if (target && !pageClosing) {
+                // Keep concurrent changes to settings, tags, and the active conversation.
+                Object.assign(target, {
+                    messages: currentConversation.messages, summary: currentConversation.summary,
+                    lastMessageTime: currentConversation.lastMessageTime, workingMemory: currentConversation.workingMemory,
+                    activeAgentRunId: currentConversation.activeAgentRunId,
+                });
+                await saveModelChatState(requestModel, latest);
+            }
             isStreaming = false;
 
             // Swap stop → send and clear abort controller
@@ -7980,7 +7883,6 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             currentAbortController = null;
             currentAgentRunId = null;
             if (chatWorkflowMode === 'agent') refreshAgentRunHistory();
-            if (botTextElement) botTextElement.dataset.fullMessage = '';
 
             // Remove streaming class from message
             if (botMessageDiv) {
@@ -7995,13 +7897,14 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             sendButton.disabled = false;
             messageInput.focus();
 
-            await saveModelChatState(currentModelName, modelData);
-            populateConversationSidebar(currentModelName, modelData);
-            console.log('UI unlocked, state saved, sidebar repopulated in finally block.');
-            await updateRegenerateButton();
+            if (requestModel === currentModelName) {
+                populateConversationSidebar(requestModel, latest);
+                await updateRegenerateButton(latest);
+            }
 
-            if (shouldQueueWorkingMemoryRefresh && chatWorkflowMode !== 'agent' && workingMemoryConversationId) {
-                queueConversationWorkingMemoryRefresh(currentModelName, currentModelBackend, workingMemoryConversationId, {
+            if (target && shouldQueueWorkingMemoryRefresh && !isAgentRequest && activeConvId &&
+                buildConversationPromptPlan(currentConversation, modelData, requestModel, requestBackend).shouldRefreshWorkingMemory) {
+                queueConversationWorkingMemoryRefresh(requestModel, requestBackend, activeConvId, {
                     reason: 'post_response',
                 }).catch(err => console.warn('[WorkingMemory] Background refresh failed:', err.message));
             }
@@ -8009,8 +7912,16 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     }
 
     async function sendMessageToOllama(prompt) {
-        if (!prompt || prompt.trim() === '') return;
+        if (isStreaming || preparingSend || !prompt?.trim()) return;
+        preparingSend = true;
+        try {
+            await prepareAndSend(prompt);
+        } finally {
+            preparingSend = false;
+        }
+    }
 
+    async function prepareAndSend(prompt) {
         // Extract skill tag if present (e.g. "[skill:deep-researcher] my question")
         const skillMatch = prompt.match(/^\[skill:([^\]]+)\]\s*/);
         if (skillMatch) {
@@ -8045,7 +7956,6 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             await clearDraft(modelData.activeConversationId);
         }
 
-        modelData = await loadModelChatState(currentModelName);
         if (!modelData.activeConversationId || !modelData.conversations[modelData.activeConversationId]) {
             console.warn('No active or valid conversation found, attempting to start a new one.');
             await startNewConversation(currentModelName);
@@ -8219,10 +8129,10 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         await regenerateResponseAtIndex(lastAssistantIndex);
     }
 
-    async function updateRegenerateButton() {
+    async function updateRegenerateButton(savedState = null) {
         document.querySelectorAll('.regenerate-button').forEach(btn => btn.remove());
         if (isStreaming) return;
-        const modelData = await loadModelChatState(currentModelName).catch(() => null);
+        const modelData = savedState || await loadModelChatState(currentModelName).catch(() => null);
         const activeConvId = modelData?.activeConversationId;
         const conversation = activeConvId ? modelData?.conversations?.[activeConvId] : null;
         const messages = conversation?.messages || [];
@@ -8460,14 +8370,9 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
         const cacheKey = getContextCacheKey(model, backend, modelPath);
         const cached = detectedContextLimitsCache[cacheKey];
-        // Skip cache only if the value is the fallback default AND we haven't refreshed it
-        // this session yet — avoids re-fetching on every settings open for models that
-        // genuinely have a 32768 context window
-        if (cached !== undefined && (cached !== 32768 || contextLimitRefreshedThisSession.has(cacheKey))) {
-            return cached;
-        }
-
-        contextLimitRefreshedThisSession.add(cacheKey);
+        // Recheck local allocations on each model switch. Older builds cached
+        // architecture limits, which are unrelated to the active runner.
+        if (backend === 'llamacpp' && cached !== undefined) return cached;
         try {
             const query = new URLSearchParams({ model, backend });
             if (backend === 'llamacpp' && modelPath) query.set('modelPath', modelPath);
@@ -8475,12 +8380,12 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             if (resp.ok) {
                 const data = await resp.json();
                 const limit = data.contextLimit;
-                // Always update memory cache so subsequent calls this session are instant
-                detectedContextLimitsCache[cacheKey] = limit;
-                // Only persist genuine detections — fallback 32768 should be re-checked next launch
-                if (data.source !== 'fallback') {
-                    await window.electronAPI.db.saveDetectedContextLimit(cacheKey, limit);
+                if (data.source === 'fallback') {
+                    delete detectedContextLimitsCache[cacheKey];
+                    return null;
                 }
+                detectedContextLimitsCache[cacheKey] = limit;
+                if (backend === 'llamacpp') await window.electronAPI.db.saveDetectedContextLimit(cacheKey, limit);
                 console.log(`[OllamaBro] Detected context limit for ${model} (${backend}${modelPath ? ` @ ${modelPath}` : ''}): ${limit} (${data.source})`);
                 return limit;
             }
@@ -8753,14 +8658,13 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
     // Event Listeners
     sendButton.addEventListener('click', () => { pushToHistory(messageInput.value); sendMessageToOllama(messageInput.value); });
-    if (stopButton) {
-        stopButton.addEventListener('click', async () => {
-            if (currentAgentRunId) {
-                fetch(`${PROXY_BASE}/api/agent/runs/${encodeURIComponent(currentAgentRunId)}/cancel`, { method: 'POST' }).catch(() => {});
-            }
-            if (currentAbortController) currentAbortController.abort();
-        });
+    function stopGeneration() {
+        if (currentAgentRunId) {
+            fetch(`${PROXY_BASE}/api/agent/runs/${encodeURIComponent(currentAgentRunId)}/cancel`, { method: 'POST' }).catch(() => {});
+        }
+        currentAbortController?.abort();
     }
+    stopButton?.addEventListener('click', stopGeneration);
     messageInput.addEventListener('keypress', (e) => { if (e.key === 'Enter' && !e.shiftKey && !slashCommandPopup.classList.contains('visible')) { e.preventDefault(); pushToHistory(messageInput.value); sendMessageToOllama(messageInput.value); } });
 
     // Auto-resize the main message input to fit its content
@@ -9320,12 +9224,9 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     }
 
     // Fire-and-forget: ask the model to extract memorable facts from a completed exchange
-    async function triggerMemoryExtraction(userMessage, assistantMessage) {
+    async function triggerMemoryExtraction(userMessage, assistantMessage, model, backend, conversationId) {
         if (!userMessage || !assistantMessage) return;
-        const model = currentModelName;
         if (!model) return;
-        const modelData = await loadModelChatState(model);
-        const conversationId = modelData?.activeConversationId || null;
         fetch(`${PROXY_BASE}/api/memory/extract`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -9333,7 +9234,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 userMessage,
                 assistantMessage,
                 model,
-                backend: currentModelBackend,
+                backend,
                 conversationId,
             })
         })
@@ -9872,9 +9773,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             if (clearContextModal && clearContextModal.classList.contains('active')) { closeClearContextModal(); return; }
             if (shortcutsModal && shortcutsModal.classList.contains('active')) { closeShortcutsModal(); return; }
             if (dashboardModal && dashboardModal.classList.contains('active')) { closeDashboardModal(); return; }
-            if (isStreaming && currentAbortController) {
-                currentAbortController.abort();
-            }
+            if (isStreaming) stopGeneration();
             return;
         }
 
@@ -10091,10 +9990,15 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     });
 
     window.addEventListener('pagehide', () => {
+        pageClosing = true;
         stopServerStatusPoll();
         stopKokoroStatusPoll();
         stopKokoroSpeech();
-        if (recognition && isListening) { try { recognition.stop(); } catch (e) {} }
+        if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+            mediaRecorder.ondataavailable = null;
+            mediaRecorder.onstop = null;
+            mediaRecorder.stream.getTracks().forEach(track => track.stop());
+        }
         if (currentAbortController) { currentAbortController.abort(); currentAbortController = null; }
         if (typeof speechSynthesis !== 'undefined' && speechSynthesis.speaking) { speechSynthesis.cancel(); }
     }, { once: true });
@@ -10591,6 +10495,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     async function checkServerStatus() {
         updateServerStatusDot('checking', 'Checking server...');
         const report = await refreshStartupReadiness({ forceRender: false });
+        if (isStreaming || preparingSend) return;
         if (report?.overallState === 'blocked') {
             setComposerAvailability(false);
         } else if (currentModelName) {

@@ -11,7 +11,7 @@ function sanitizeOptions(options = {}) {
     return out;
 }
 
-const DEFAULT_AGENT_NUM_PREDICT = 1024;
+const DEFAULT_AGENT_NUM_PREDICT = 4096;
 
 function getDefaultAgentNumPredict() {
     const configured = parseInt(process.env.AGENT_MODEL_DEFAULT_NUM_PREDICT || '', 10);
@@ -45,6 +45,9 @@ function toOpenAiMessages(messages = []) {
         if (m.role === 'tool') {
             return { role: 'tool', tool_call_id: m.tool_call_id || 'call_0', content: m.content };
         }
+        if (m.role === 'assistant' && m.tool_calls?.length) {
+            return { role: 'assistant', content: m.content, tool_calls: m.tool_calls };
+        }
         return { role: m.role, content: m.content };
     });
 }
@@ -57,7 +60,7 @@ function buildAgentModelRequestBody({ backend = 'ollama', model, messages = [], 
             messages: toOpenAiMessages(messages),
             tools,
             stream: true,
-            chat_template_kwargs: typeof think === 'boolean' ? { enable_thinking: think === true } : undefined,
+            chat_template_kwargs: { enable_thinking: think === true },
             ...mapOptionsForLlamaCpp(modelOptions),
         });
     }
@@ -92,7 +95,7 @@ function summarizeRequestBody(body = {}) {
 function parseThinkBlocks(content) {
     if (typeof content !== 'string') return { thinking: '', contentWithoutThinking: '' };
     let thinking = '';
-    const contentWithoutThinking = content.replace(/<\s*think[^>]*>([\s\S]*?)<\/\s*think\s*>/gi, (_match, inner) => {
+    const contentWithoutThinking = content.replace(/<\s*think\b[^>]*>([\s\S]*?)(?:<\/\s*think\s*>|$)/gi, (_match, inner) => {
         thinking += (thinking ? '\n\n' : '') + String(inner || '').trim();
         return '';
     }).trim();

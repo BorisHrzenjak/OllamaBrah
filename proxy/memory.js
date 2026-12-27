@@ -46,6 +46,7 @@ function normalizeMemoryRecord(id, meta = {}, score = null) {
 
 async function embedTexts(inputs) {
     const resp = await fetchOllama('/api/embed', {
+        signal: AbortSignal.timeout(30000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: EMBED_MODEL, input: inputs })
@@ -419,7 +420,7 @@ async function cleanupJunkMemories() {
 
 async function getStatus() {
     try {
-        const resp = await fetchOllama('/api/tags');
+        const resp = await fetchOllama('/api/tags', { signal: AbortSignal.timeout(4000) });
         if (!resp.ok) return { available: false, reason: 'Ollama not reachable', count: 0 };
         const data = await resp.json();
         const models = data.models || [];

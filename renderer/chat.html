@@ -6572,7 +6572,7 @@ body {
                             <div class="param-row">
                                 <div class="param-label-group">
                                     <span class="param-label">Thinking</span>
-                                    <span class="param-hint">Reasoning trace for models that support it</span>
+                                    <span class="param-hint">Leave off for faster replies. Some models always reason.</span>
                                 </div>
                                 <label class="llamacpp-field-label" style="display:flex;align-items:center;gap:8px">
                                     <input type="checkbox" id="paramThinking">
@@ -6923,7 +6923,7 @@ body {
                                 <input type="checkbox" id="memoryAutoExtractToggle">
                                 Auto-extract memories after each response
                             </label>
-                            <p class="modal-description" style="margin:3px 0 0 22px">After every reply, asks the model to identify facts worth remembering. Uses one extra LLM call per exchange.</p>
+                            <p class="modal-description" style="margin:3px 0 0 22px">When chat memory is on, this uses one extra model call per reply. Agent has its own Inject + Save setting.</p>
                         </div>
 
                         <div style="margin-top:var(--space-md)">
@@ -7236,6 +7236,7 @@ body {
     </div>
 
     <script src="lib/lucide.min.js"></script>
+    <script src="chat-stream.js" defer></script>
     <script src="chat.js" defer></script>
 </body>
 

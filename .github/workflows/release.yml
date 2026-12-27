@@ -45,7 +45,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${env:GITHUB_REF_NAME}".TrimStart('v')
-          $tagNotes = (git for-each-ref "refs/tags/$env:GITHUB_REF_NAME" --format='%(contents)')
+          $tagNotes = (git for-each-ref "refs/tags/$env:GITHUB_REF_NAME" --format='%(contents)') -join "`n"
           $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
 
           if ([string]::IsNullOrWhiteSpace($tagNotes)) {
@@ -54,7 +54,7 @@ jobs:
               "- Release $version for OllamaBrah."
               ""
               "## Installation"
-              "- Download `Ollama Brah Setup $version.exe` from the assets below."
+              ('- Download `Ollama-Brah-Setup-' + $version + '.exe` from the assets below.')
             ) -join "`n"
           } else {
             $body = @(
@@ -62,7 +62,7 @@ jobs:
               $tagNotes.Trim()
               ""
               "## Installation"
-              "- Download `Ollama Brah Setup $version.exe` from the assets below."
+              ('- Download `Ollama-Brah-Setup-' + $version + '.exe` from the assets below.')
             ) -join "`n"
           }
 
@@ -73,6 +73,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           body_path: ${{ steps.notes.outputs.path }}
+          fail_on_unmatched_files: true
           files: |
             dist/*.exe
             dist/*.blockmap

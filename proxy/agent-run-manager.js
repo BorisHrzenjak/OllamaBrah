@@ -51,6 +51,10 @@ function isRunCancelled(runId) {
     return activeAgentRuns.get(runId)?.cancelled === true;
 }
 
+function getRunSignal(runId) {
+    return activeAgentRuns.get(runId)?.controller.signal;
+}
+
 function isRunActive(runId) {
     return activeAgentRuns.has(runId);
 }
@@ -76,7 +80,7 @@ function scheduleRun(runId, body = {}) {
 
 function startAgentRun(body = {}) {
     const run = createRun(body);
-    activeAgentRuns.set(run.id, { subscribers: new Set(), cancelled: false, terminal: false });
+    activeAgentRuns.set(run.id, { subscribers: new Set(), cancelled: false, terminal: false, controller: new AbortController() });
     scheduleRun(run.id, body);
     return getRun(run.id);
 }
@@ -85,7 +89,7 @@ function resumeAgentRun(runId, body = {}, options = {}) {
     if (options.trimDoneEvents !== false) {
         trimTrailingDoneEvents(runId);
     }
-    activeAgentRuns.set(runId, { subscribers: new Set(), cancelled: false, terminal: false });
+    activeAgentRuns.set(runId, { subscribers: new Set(), cancelled: false, terminal: false, controller: new AbortController() });
     scheduleRun(runId, body);
     return getRun(runId);
 }
@@ -119,6 +123,7 @@ function cancelActiveRun(runId, reason = 'Run cancelled by user.') {
     const active = activeAgentRuns.get(runId);
     if (!active) return { active: false, abortedInteractions: 0 };
     active.cancelled = true;
+    active.controller.abort();
     return {
         active: true,
         abortedInteractions: abortPendingInteractionsForRun(runId, reason),
@@ -147,6 +152,7 @@ module.exports = {
     publishRunEvent,
     isRunCancelled,
     isRunActive,
+    getRunSignal,
     clearActiveRun,
     startAgentRun,
     resumeAgentRun,

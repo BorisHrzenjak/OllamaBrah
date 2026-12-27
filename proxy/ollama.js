@@ -50,6 +50,7 @@ async function fetchOllama(pathname, options = {}) {
             cachedReachableBaseUrl = baseUrl;
             return response;
         } catch (err) {
+            if (options.signal?.aborted) throw err;
             lastError = err;
         }
     }

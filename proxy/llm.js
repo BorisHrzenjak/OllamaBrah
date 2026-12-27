@@ -1,6 +1,7 @@
 // proxy/llm.js — llama.cpp state/management, Ollama proxy handler, agent chat/config/permission endpoints
 
 const http = require('http');
+const ChatStream = require('../renderer/chat-stream');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
@@ -51,6 +52,7 @@ const {
     configureAgentRunManager,
     publishRunEvent,
     isRunCancelled,
+    getRunSignal,
     isRunActive,
     clearActiveRun,
     startAgentRun,
@@ -833,7 +835,8 @@ async function augmentChatMessages(messages, flags = {}, logPrefix = 'Chat') {
     if (lastUserMsg) {
         const messageContent = lastUserMsg.content || '';
         const today = new Date().toISOString().split('T')[0];
-        const urls = extractUrls(messageContent);
+        const urls = flags.allowHeuristicSearch === false && !flags.webSearchRequested && !flags.deepResearchRequested
+            ? [] : extractUrls(messageContent);
         let searchWasAttempted = false;
         let heuristicTriggered = false;
         const allowHeuristicSearch = flags.allowHeuristicSearch !== false;
@@ -972,14 +975,8 @@ async function augmentChatMessages(messages, flags = {}, logPrefix = 'Chat') {
 
 async function handleLlamacppChat(req, res) {
     const requestedModelPath = req.body?._path || llamaDesiredModel || llamaCurrentModel;
-    if (llamaStatus !== 'ready') {
-        if (requestedModelPath && (llamaLoadPromise || llamaStatus === 'warming' || llamaStatus === 'loading')) {
-            try {
-                await ensureLlamaLoaded(requestedModelPath, { background: false });
-            } catch (err) {
-                return res.status(503).json({ error: `llama.cpp failed to load requested model: ${err.message}` });
-            }
-        } else if (requestedModelPath) {
+    if (llamaStatus !== 'ready' || (requestedModelPath && requestedModelPath !== llamaCurrentModel)) {
+        if (requestedModelPath) {
             try {
                 await ensureLlamaLoaded(requestedModelPath, { background: false });
             } catch (err) {
@@ -1005,21 +1002,16 @@ async function handleLlamacppChat(req, res) {
     });
 
     const augmentation = await augmentChatMessages(cleanedMessages, {
+        allowHeuristicSearch: false,
         webSearchRequested: req.body?._webSearch === true,
         deepResearchRequested: req.body?._deepResearch === true,
         memoryRequested: req.body?._memory === true,
         workingMemory: req.body?._workingMemory || null,
         saveToMemory: req.body?._saveToMemory,
     }, 'llama.cpp');
-    const finalMessages = augmentation.messages;
-    const llamaCppSourcesBlock = augmentation.sourcesBlock;
-    const llamaCppSearchMeta = augmentation.searchMeta;
-    const llamaCppMemoryMeta = augmentation.memoryMeta;
-    const llamaCppBreakdown = augmentation.contextBreakdown;
-
     const openaiBody = {
         model: 'local',
-        messages: finalMessages,
+        messages: augmentation.messages,
         stream: true,
         stream_options: { include_usage: true } // request token counts in final chunk
     };
@@ -1029,13 +1021,14 @@ async function handleLlamacppChat(req, res) {
     if (opts.seed != null) openaiBody.seed = opts.seed;
     if (opts.num_predict != null) openaiBody.max_tokens = opts.num_predict;
     if (opts.repeat_penalty != null) openaiBody.repeat_penalty = opts.repeat_penalty;
-    if (typeof req.body?.think === 'boolean') {
-        openaiBody.chat_template_kwargs = { enable_thinking: req.body.think === true };
-    }
+    openaiBody.chat_template_kwargs = { enable_thinking: req.body?.think === true };
 
-    const reqStartTime = Date.now();
-    let firstResponseMs = null; // wall-clock ms when first response (non-thinking) token arrives
     const modelBaseName = path.basename(llamaCurrentModel || requestedModelPath || 'unknown');
+    return streamLlamaCppChat(res, openaiBody, modelBaseName, augmentation);
+}
+
+async function streamLlamaCppChat(res, openaiBody, modelBaseName, context) {
+    let firstResponseMs = null;
     const partial = { content: '', thinking: '', toolCalls: [] };
     const timeoutState = createStreamingTimeouts({
         backend: 'llama.cpp',
@@ -1044,118 +1037,76 @@ async function handleLlamacppChat(req, res) {
     });
 
     try {
+        res.once('close', () => timeoutState.abort());
+        if (res.destroyed) return;
+        // llama-server can withhold HTTP headers while evaluating the prompt.
+        timeoutState.onConnected();
         const upstream = await fetch(`http://127.0.0.1:${llamaPort}/v1/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(openaiBody),
             signal: timeoutState.signal
         });
-        timeoutState.onConnected();
-
         if (!upstream.ok) {
             const errText = await upstream.text().catch(() => '');
             return res.status(upstream.status).json({ error: errText });
         }
 
         res.setHeader('Content-Type', 'application/x-ndjson');
-        // Emit search metadata event before model response
-        if (llamaCppSearchMeta) {
-            res.write(JSON.stringify({ _searchEvent: llamaCppSearchMeta }) + '\n');
-        }
-        if (llamaCppMemoryMeta) {
-            res.write(JSON.stringify({ _memoryEvent: llamaCppMemoryMeta }) + '\n');
-        }
-        // Emit context breakdown for segmented meter
-        try {
-            res.write(JSON.stringify({ _contextBreakdown: llamaCppBreakdown }) + '\n');
-        } catch (_e) { /* non-critical */ }
+        if (context.searchMeta) res.write(JSON.stringify({ _searchEvent: context.searchMeta }) + '\n');
+        if (context.memoryMeta) res.write(JSON.stringify({ _memoryEvent: context.memoryMeta }) + '\n');
+        res.write(JSON.stringify({ _contextBreakdown: context.contextBreakdown }) + '\n');
         const reader = upstream.body.getReader();
         const decoder = new TextDecoder();
         let buf = '';
         let usageData = null;
-        let dbgThinkTokens = 0;
-        let dbgContentTokens = 0;
-        let dbgFinishReason = null;
-
-        while (true) {
+        let finishReason = null;
+        let finished = false;
+        while (!finished) {
             const { value, done } = await reader.read();
-            if (done) break;
-            timeoutState.onData();
-            buf += decoder.decode(value, { stream: true });
+            buf += decoder.decode(value, { stream: !done });
             const lines = buf.split('\n');
-            buf = lines.pop();
+            buf = done ? '' : lines.pop();
             for (const line of lines) {
-                if (!line.startsWith('data: ')) continue;
-                const data = line.slice(6).trim();
+                if (!line.startsWith('data:')) continue;
+                const data = line.slice(5).trim();
                 if (data === '[DONE]') {
-                    // Emit final done chunk with stats
-                    const doneChunk = { model: modelBaseName, done: true };
-                    if (dbgFinishReason) {
-                        doneChunk.done_reason = dbgFinishReason;
-                        doneChunk.doneReason = dbgFinishReason;
-                    }
-                    if (usageData) {
-                        doneChunk.eval_count = usageData.completion_tokens;
-                        doneChunk.prompt_eval_count = usageData.prompt_tokens;
-                        // eval_duration in nanoseconds, measured from first response token
-                        if (firstResponseMs !== null) {
-                            doneChunk.eval_duration = (Date.now() - firstResponseMs) * 1e6;
-                        }
-                    }
-                    res.write(JSON.stringify(doneChunk) + '\n');
-                    continue;
+                    finished = true;
+                    break;
                 }
-                try {
-                    const chunk = JSON.parse(data);
-
-                    // Capture usage from any chunk that has it (stream_options puts it in the last data chunk)
-                    if (chunk.usage) usageData = chunk.usage;
-
-                    const choice = chunk.choices?.[0];
-                    if (!choice) continue;
-
-                    const rawContent = choice.delta?.content || '';
-                    const reasoning = choice.delta?.reasoning_content ?? null;
-                    const finishReason = choice.finish_reason;
-                    const isDone = finishReason === 'stop' || finishReason === 'length';
-                    const hitContextLimit = finishReason === 'length';
-                    const hasActiveThinking = reasoning !== null && reasoning !== '';
-
-                    if (reasoning) dbgThinkTokens++;
-                    if (rawContent) dbgContentTokens++;
-                    if (finishReason) dbgFinishReason = finishReason;
-                    if (reasoning) partial.thinking += reasoning;
-                    if (rawContent) partial.content += rawContent;
-
-                    // Track when the first real response token (not thinking) arrives for timing
-                    if (rawContent && !hasActiveThinking && firstResponseMs === null) {
-                        firstResponseMs = Date.now();
-                    }
-
-                    // Use Ollama's native `thinking` field so the extension streams
-                    // thinking tokens into the thinking box in real time, matching Ollama behaviour.
-                    const msg = { role: 'assistant', content: rawContent };
-                    if (hasActiveThinking) msg.thinking = reasoning;
-                    if (hitContextLimit) {
-                        msg.content += '\n\n*Response cut off: llama.cpp hit the output token limit. Increase Settings -> Model Parameters -> Max Tokens, or ask for a shorter answer.*';
-                    }
-
-                    const out = { model: modelBaseName, message: msg, done: isDone };
-                    if (finishReason) {
-                        out.done_reason = finishReason;
-                        out.doneReason = finishReason;
-                    }
-                    res.write(JSON.stringify(out) + '\n');
-                } catch (e) { /* skip malformed chunk */ }
+                if (!data) continue;
+                const chunk = JSON.parse(data);
+                if (chunk.error) throw new Error(chunk.error.message || String(chunk.error));
+                timeoutState.onData();
+                if (chunk.usage) usageData = chunk.usage;
+                const choice = chunk.choices?.[0];
+                if (!choice) continue;
+                if (choice.finish_reason) finishReason = choice.finish_reason;
+                const content = choice.delta?.content || '';
+                const thinking = choice.delta?.reasoning_content || choice.delta?.reasoning || '';
+                if (!content && !thinking) continue;
+                if (firstResponseMs === null) firstResponseMs = Date.now();
+                partial.content += content;
+                partial.thinking += thinking;
+                res.write(JSON.stringify({
+                    model: modelBaseName, message: { role: 'assistant', content, thinking }, done: false,
+                }) + '\n');
             }
+            if (done) break;
         }
-        console.log(`[llama.cpp] Stream done — think_chunks=${dbgThinkTokens}, content_chunks=${dbgContentTokens}, finish_reason=${dbgFinishReason}`);
-        if (llamaCppSourcesBlock) {
-            const sourcesChunk = { model: llamaCurrentModel || '', message: { role: 'assistant', content: llamaCppSourcesBlock }, done: false };
-            res.write(JSON.stringify(sourcesChunk) + '\n');
+        if (!finished && !finishReason) throw new Error('Incomplete llama.cpp response');
+        reader.cancel().catch(() => {});
+        // Emit exactly one terminal record, after usage and sources have arrived.
+        if (context.sourcesBlock && partial.content.trim()) {
+            res.write(JSON.stringify({ message: { content: context.sourcesBlock }, done: false }) + '\n');
         }
-        res.end();
+        res.end(JSON.stringify({
+            model: modelBaseName, done: true, done_reason: finishReason,
+            eval_count: usageData?.completion_tokens, prompt_eval_count: usageData?.prompt_tokens,
+            eval_duration: firstResponseMs === null ? undefined : (Date.now() - firstResponseMs) * 1e6,
+        }) + '\n');
     } catch (err) {
+        if (res.destroyed || res.writableEnded) return;
         const timeoutErr = getStreamingTimeoutError(timeoutState, err);
         if (timeoutErr) {
             console.error('[llama.cpp] Chat timeout:', timeoutErr.message);
@@ -1187,6 +1138,7 @@ async function handleLlamacppChat(req, res) {
         }
     } finally {
         timeoutState.clear();
+        timeoutState.abort();
     }
 }
 
@@ -1203,32 +1155,21 @@ function estimateTokens(messages) {
     return Math.ceil(chars / 3.5);
 }
 
-// Cache context limits so we don't re-fetch /api/show on every step
-const modelContextLimitCache = new Map();
-async function getModelContextLimit(model) {
-    if (modelContextLimitCache.has(model)) return modelContextLimitCache.get(model);
+// /api/show reports the architecture ceiling, which can greatly exceed the
+// context actually allocated by the runner. Never turn that ceiling into num_ctx.
+async function runningContext(model) {
+    if (/:cloud|\.cloud|-cloud$/i.test(model)) return { contextLimit: 131072, source: 'cloud_estimate' };
     try {
-        const body = JSON.stringify({ model });
-        const resp = await fetchOllama('/api/show', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body,
-            signal: AbortSignal.timeout(5000)
-        });
-        const info = await resp.json();
-        // Ollama 0.1.40+ exposes context_length in model_info under an architecture-specific key
-        // (e.g. llama.context_length, qwen2.context_length, phi3.context_length, gemma.context_length)
-        const arch = info.model_info?.['general.architecture'];
-        const limit =
-            (arch && info.model_info?.[`${arch}.context_length`]) ||
-            info.model_info?.['llama.context_length'] ||
-            parseInt((info.parameters || '').match(/num_ctx\s+(\d+)/)?.[1] || '0', 10) ||
-            32768;
-        modelContextLimitCache.set(model, limit);
-        return limit;
-    } catch {
-        return 32768;
-    }
+        const response = await fetchOllama('/api/ps', { signal: AbortSignal.timeout(1500) });
+        const { models } = await response.json();
+        const active = models?.find(m => [model, model + ':latest'].includes(m.name || m.model));
+        if (active?.context_length > 0) return { contextLimit: active.context_length, source: 'runtime' };
+    } catch { /* Older servers may not report the allocation. */ }
+    return { contextLimit: 4096, source: 'fallback' };
+}
+
+async function getModelContextLimit(model) {
+    return (await runningContext(model)).contextLimit;
 }
 
 // Non-streaming Ollama call — returns text or throws
@@ -1260,6 +1201,7 @@ async function callLlamaCppSync(userPrompt, timeoutMs = 30000) {
     const body = JSON.stringify({
         messages: [{ role: 'user', content: userPrompt }],
         stream: false,
+        chat_template_kwargs: { enable_thinking: false },
         temperature: 0
     });
     return new Promise((resolve, reject) => {
@@ -1276,7 +1218,8 @@ async function callLlamaCppSync(userPrompt, timeoutMs = 30000) {
             r.on('error', reject);
         });
         const timer = setTimeout(() => { req.destroy(); reject(new Error('Sync call timed out')); }, timeoutMs);
-        req.on('error', (err) => { clearTimeout(timer); reject(err); });
+        req.on('close', () => clearTimeout(timer));
+        req.on('error', reject);
         req.write(body);
         req.end();
     });
@@ -1296,6 +1239,7 @@ function parsePositiveInt(value, fallback) {
 }
 
 function getAgentModelTimeoutConfig(overrides = {}) {
+    overrides ??= {};
     const configured = typeof getAgentModelTimeouts === 'function' ? getAgentModelTimeouts() : {};
     return {
         connectionMs: parsePositiveInt(overrides.connectionMs ?? configured.connectionMs ?? process.env.AGENT_MODEL_CONNECTION_TIMEOUT_MS, 10000),
@@ -1448,8 +1392,11 @@ function buildAgentModelTimeoutEvent({ model, backend, step, elapsedMs, error, c
     };
 }
 
-function createStreamingTimeouts({ backend, timeouts, partial }) {
+function createStreamingTimeouts({ backend, timeouts, partial, signal }) {
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
     const startedAt = Date.now();
     let timeoutError = null;
     let connectionTimer = null;
@@ -1462,6 +1409,7 @@ function createStreamingTimeouts({ backend, timeouts, partial }) {
         if (timer) clearTimeout(timer);
     };
     const clearAll = () => {
+        signal?.removeEventListener('abort', cancel);
         clearTimer(connectionTimer);
         clearTimer(firstTokenTimer);
         clearTimer(inactivityTimer);
@@ -1493,6 +1441,7 @@ function createStreamingTimeouts({ backend, timeouts, partial }) {
 
     return {
         signal: controller.signal,
+        abort: () => controller.abort(),
         startedAt,
         onConnected() {
             clearTimer(connectionTimer);
@@ -1568,7 +1517,9 @@ function applyOllamaStreamChunk(aggregate, chunk, partial) {
     const toolCallCountBefore = Array.isArray(aggregate.message.tool_calls) ? aggregate.message.tool_calls.length : 0;
     if (Array.isArray(message.tool_calls) && message.tool_calls.length) {
         aggregate.message.tool_calls = Array.isArray(aggregate.message.tool_calls) ? aggregate.message.tool_calls : [];
-        mergeToolCallDeltas(aggregate.message.tool_calls, message.tool_calls);
+        // Ollama sends complete calls, sometimes one per record. Its index is
+        // inside function, unlike the incremental OpenAI argument fragments.
+        aggregate.message.tool_calls.push(...message.tool_calls);
         partial.toolCalls = aggregate.message.tool_calls;
     }
     return {
@@ -1633,9 +1584,8 @@ async function callOllamaWithTools(messages, tools, model, requestConfig = {}) {
     const body = JSON.stringify(requestBody);
     const timeouts = getAgentModelTimeoutConfig(requestConfig.timeouts);
     const partial = { content: '', thinking: '', toolCalls: [] };
-    const timeoutState = createStreamingTimeouts({ backend: 'Ollama', timeouts, partial });
+    const timeoutState = createStreamingTimeouts({ backend: 'Ollama', timeouts, partial, signal: requestConfig.signal });
     const aggregate = { message: { role: 'assistant', content: '' }, done: false };
-    let lineBuffer = '';
     try {
         const ollamaBaseUrl = await resolveOllamaBaseUrl('/api/tags');
         // fetch() does not expose TCP connect timing; the probe above proves the backend is reachable,
@@ -1647,33 +1597,11 @@ async function callOllamaWithTools(messages, tools, model, requestConfig = {}) {
             body,
             signal: timeoutState.signal,
         });
-        if (!res2.ok) throw new Error(`Ollama returned HTTP ${res2.status}`);
-        if (!res2.body || typeof res2.body.getReader !== 'function') {
-            throw new Error('Ollama streaming response was not readable');
-        }
-        const reader = res2.body.getReader();
-        const decoder = new TextDecoder();
-        while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
+        if (!res2.ok) throw new Error('Ollama HTTP ' + res2.status + ' ' + (await res2.text()).slice(0, 400));
+        await ChatStream.read(res2.body, chunk => {
             timeoutState.onData();
-            lineBuffer += decoder.decode(value, { stream: true });
-            const lines = lineBuffer.split(/\r?\n/);
-            lineBuffer = lines.pop();
-            for (const line of lines) {
-                if (!line.trim()) continue;
-                let parsed;
-                try { parsed = JSON.parse(line); }
-                catch { throw new Error('Bad Ollama streaming response'); }
-                notifyModelStreamDelta(requestConfig.onStream, applyOllamaStreamChunk(aggregate, parsed, partial));
-            }
-        }
-        if (lineBuffer.trim()) {
-            let parsed;
-            try { parsed = JSON.parse(lineBuffer); }
-            catch { throw new Error('Bad Ollama streaming response'); }
-            notifyModelStreamDelta(requestConfig.onStream, applyOllamaStreamChunk(aggregate, parsed, partial));
-        }
+            notifyModelStreamDelta(requestConfig.onStream, applyOllamaStreamChunk(aggregate, chunk, partial));
+        });
         return aggregate;
     } catch (err) {
         timeoutState.throwIfTimedOut(err);
@@ -1691,15 +1619,17 @@ async function callLlamaCppWithTools(messages, tools, model, requestConfig = {})
         messages,
         tools,
         options: requestConfig.options,
+        think: requestConfig.think,
     });
     requestBody.stream = true;
     const body = JSON.stringify(requestBody);
     const timeouts = getAgentModelTimeoutConfig(requestConfig.timeouts);
     const partial = { content: '', thinking: '', toolCalls: [] };
-    const timeoutState = createStreamingTimeouts({ backend: 'llama.cpp', timeouts, partial });
+    const timeoutState = createStreamingTimeouts({ backend: 'llama.cpp', timeouts, partial, signal: requestConfig.signal });
     const aggregate = { choices: [{ finish_reason: null, message: { role: 'assistant', content: '', tool_calls: [] } }] };
     return new Promise((resolve, reject) => {
         let eventBuffer = '';
+        let sawDone = false;
         let settled = false;
         const settle = (fn, value) => {
             if (settled) return;
@@ -1709,10 +1639,12 @@ async function callLlamaCppWithTools(messages, tools, model, requestConfig = {})
         };
         const handleSseData = data => {
             const trimmed = String(data || '').trim();
-            if (!trimmed || trimmed === '[DONE]') return;
+            if (trimmed === '[DONE]') { sawDone = true; return; }
+            if (!trimmed) return;
             let parsed;
             try { parsed = JSON.parse(trimmed); }
             catch { throw new Error('Bad llama.cpp streaming response'); }
+            if (parsed.error) throw new Error(parsed.error.message || String(parsed.error));
             notifyModelStreamDelta(requestConfig.onStream, applyLlamaCppStreamChunk(aggregate, parsed, partial));
         };
         const req = http.request({
@@ -1721,6 +1653,8 @@ async function callLlamaCppWithTools(messages, tools, model, requestConfig = {})
             signal: timeoutState.signal,
         }, (res2) => {
             timeoutState.onConnected();
+            res2.setEncoding('utf8');
+            res2.on('error', err => settle(reject, timeoutState.getTimeoutError() || err));
             if (res2.statusCode < 200 || res2.statusCode >= 300) {
                 let rawError = '';
                 res2.on('data', d => { rawError += d; });
@@ -1751,15 +1685,16 @@ async function callLlamaCppWithTools(messages, tools, model, requestConfig = {})
                             .map(line => line.replace(/^data:\s?/, ''));
                         if (dataLines.length) handleSseData(dataLines.join('\n'));
                     }
+                    if (!sawDone && !aggregate.choices[0].finish_reason) throw new Error('Incomplete llama.cpp tool response');
                     settle(resolve, aggregate);
                 } catch (err) {
                     settle(reject, err);
                 }
             });
-            res2.on('error', err => settle(reject, err));
         });
         req.on('socket', socket => {
-            socket.once('connect', () => timeoutState.onConnected());
+            if (socket.connecting) socket.once('connect', () => timeoutState.onConnected());
+            else timeoutState.onConnected();
         });
         req.on('error', err => {
             try {
@@ -1798,26 +1733,10 @@ async function handleDetectContextLimit(req, res) {
             return res.json({ contextLimit, source: entry ? 'manifest' : 'global' });
         }
 
-        const body = JSON.stringify({ model });
-        const resp = await fetchOllama('/api/show', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body,
-            signal: AbortSignal.timeout(5000)
-        });
-        const info = await resp.json();
-
-        const arch = info.model_info?.['general.architecture'];
-        const limit =
-            (arch && info.model_info?.[`${arch}.context_length`]) ||
-            info.model_info?.['llama.context_length'] ||
-            parseInt((info.parameters || '').match(/num_ctx\s+(\d+)/)?.[1] || '0', 10) ||
-            32768;
-
-        return res.json({ contextLimit: limit, source: 'detected' });
+        return res.json(await runningContext(model));
     } catch (err) {
         console.error('[detect-context-limit] Error:', err.message);
-        return res.json({ contextLimit: 32768, source: 'fallback' });
+        return res.json({ contextLimit: 4096, source: 'fallback' });
     }
 }
 
@@ -2301,10 +2220,18 @@ function buildReasoningOnlyRetryMessages(messages = []) {
     ];
 }
 
+function toolSignature(call) {
+    // Normalize property order, including nested argument objects.
+    return JSON.stringify([call.name, call.args], (_key, value) =>
+        value && typeof value === 'object' && !Array.isArray(value)
+            ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+            : value);
+}
+
 function buildPostToolFinalAnswerGuardMessage() {
     return {
         role: 'user',
-        content: 'You have tool results in the previous messages. If more work is required, call the next needed tool. Otherwise provide the final answer now, summarizing the concrete result for the user. Do not stop with tool output only.',
+        content: 'No further tools are available. Give a concise final answer based on existing tool results. Explain what you verified, what failed and what remains unfinished. Never claim an action succeeded without evidence.',
     };
 }
 
@@ -2396,7 +2323,15 @@ async function executeDurableAgentRun(runId, body = {}) {
         options: modelOptions = {},
         think,
     } = body;
-    const tools = getEnabledTools();
+    const capabilityConfig = buildAgentCapabilityConfig({ ...body, _skillHint });
+    const researchOff = capabilityConfig.researchPolicy === 'off';
+    const tools = getEnabledTools().filter(tool =>
+        !researchOff || !['webSearch', 'fetchPage', 'readUrl'].includes(tool.function.name));
+    const signal = getRunSignal(runId);
+    let contextLimit = backend === 'llamacpp' ? llamaCtxSize : modelOptions?.num_ctx;
+    const recentBatches = [];
+    let searches = 0;
+    let failedSteps = 0;
     const existingRun = getRun(runId);
     const stepChunkLimit = Math.max(
         1,
@@ -2427,16 +2362,25 @@ async function executeDurableAgentRun(runId, body = {}) {
     );
     const initialResumeCount = parseInt(existingRun?.resumeCount, 10) || 0;
     const initialStartedAt = existingRun?.startedAt || Date.now();
-    let streamedContentForCurrentResponse = false;
-    const handleModelStreamDelta = (delta = {}) => {
-        if (delta.type === 'content_delta' && delta.text) {
-            streamedContentForCurrentResponse = true;
-            writer.write(JSON.stringify({ type: 'content', text: delta.text, streaming: true }));
-        } else if (delta.type === 'thinking_delta' && delta.text) {
-            writer.write(JSON.stringify({ type: 'model_stream_delta', field: 'thinking', chars: delta.text.length }));
-        } else if (delta.type === 'tool_call_delta') {
+    // Coalesce token events before synchronous durable writes and UI rendering.
+    let pendingText = '';
+    let pendingThinking = 0;
+    let lastFlush = 0;
+    const flushDeltas = () => {
+        if (pendingThinking) writer.write(JSON.stringify({ type: 'model_stream_delta', field: 'thinking', chars: pendingThinking }));
+        if (pendingText) writer.write(JSON.stringify({ type: 'content', text: pendingText, streaming: true }));
+        pendingText = '';
+        pendingThinking = 0;
+        lastFlush = Date.now();
+    };
+    const handleModelStreamDelta = delta => {
+        if (delta.type === 'content_delta') pendingText += delta.text;
+        if (delta.type === 'thinking_delta') pendingThinking += delta.text.length;
+        if (delta.type === 'tool_call_delta') {
+            flushDeltas();
             writer.write(JSON.stringify({ type: 'model_stream_delta', field: 'tool_calls', count: delta.count || 0 }));
         }
+        if (Date.now() - lastFlush >= 80) flushDeltas();
     };
     const handleModelCallFailure = ({ err, backend, requestModel, step, startedAt, requestBody, label = 'Model call failed' }) => {
         const elapsedMs = Date.now() - startedAt;
@@ -2541,7 +2485,12 @@ async function executeDurableAgentRun(runId, body = {}) {
         return;
     }
 
-    if (!continueFrom) {
+    if (!isRunCancelled(runId) && backend === 'llamacpp' && (body._path || llamaDesiredModel)) {
+        const modelPath = body._path || llamaDesiredModel;
+        await ensureLlamaLoaded(modelPath);
+        contextLimit = getLlamaManifestEntry({ modelPath })?.runtimeProfile?.ctxSize || llamaCtxSize;
+    }
+    if (!continueFrom && !isRunCancelled(runId)) {
         const _platform = os.platform();
         const _isWin = _platform === 'win32';
         const _pathSep = path.sep;
@@ -2555,17 +2504,16 @@ async function executeDurableAgentRun(runId, body = {}) {
             ? `WORKSPACE ROOT: "${workspaceRoot}". Treat this as the active repo/project root. For repo work, keep file edits, reads, diffs, and shell commands inside this workspace. Prefer relative paths or workspace-rooted paths. Do not use the home directory or unrelated absolute paths unless the user explicitly asks for that.`
             : 'WORKSPACE ROOT: none selected. If the user says "in this repo" or wants project-scoped work, first identify the intended workspace before editing files.';
         const AGENT_DIRECTIVE = 'You are operating in AGENT MODE with real, functional tools available. ' +
-            'When the user asks you to do something that requires a tool (read a file, search the web, run code, etc.), ALWAYS call the appropriate tool — never say you cannot access the internet or file system. The tools are real. Use them.\n' +
+            'Use tools when needed. Use existing results first. When you have enough evidence, give the final answer. If blocked, explain what remains instead of repeating calls.\n' +
             `SYSTEM INFORMATION: OS=${_platform}, home directory="${os.homedir()}", path separator="${_pathSep}". ` +
             _pathGuidance + '\n' +
             workspaceDirective + '\n' +
-            'WEB SEARCH GUIDANCE: For any time-sensitive question, call webSearch before answering. Use fetchPage on relevant URLs before synthesizing the final answer.\n' +
+            (researchOff ? 'Web research is off.\n' : 'For current information, check supplied search results before searching again.\n') +
             'FILE TOOL GUIDANCE: Use findFiles to count or discover files by type, and prefer precise file tools over broad rewrites.';
         const sysIdx = messages.findIndex(m => m.role === 'system');
         if (sysIdx >= 0) messages[sysIdx] = { ...messages[sysIdx], content: messages[sysIdx].content + '\n\n' + AGENT_DIRECTIVE };
         else messages.unshift({ role: 'system', content: AGENT_DIRECTIVE });
 
-        const capabilityConfig = buildAgentCapabilityConfig({ ...body, _skillHint });
         const capabilityContext = await prepareAgentMessages(messages, capabilityConfig, 'Agent');
         messages = capabilityContext.messages;
         updateRun(runId, { latestMessages: messages });
@@ -2621,200 +2569,88 @@ async function executeDurableAgentRun(runId, body = {}) {
                     : (step === 1 ? 'Analyzing your request and planning the first step...' : 'Thinking through the next step...');
                 writer.write(JSON.stringify({ type: 'status', phase, text: statusText, step, maxSteps: maxComputeSteps }));
 
-                let response;
-                const requestModel = backend === 'llamacpp' ? (model || 'default') : (model || 'llama3.2');
-                const modelRequestBody = buildAgentModelRequestBody({
-                    backend,
-                    model: requestModel,
-                    messages,
-                    tools,
-                    options: modelOptions,
-                    think,
-                });
-                const modelCallStartedAt = Date.now();
-                const heartbeat = setInterval(() => writer.write(JSON.stringify({ type: 'heartbeat' })), 15000);
-                try {
-                    streamedContentForCurrentResponse = false;
-                    response = backend === 'llamacpp'
-                        ? await callLlamaCppWithTools(messages, tools, requestModel, { requestBody: modelRequestBody, onStream: handleModelStreamDelta, timeouts: modelTimeouts })
-                        : await callOllamaWithTools(messages, tools, requestModel, { requestBody: modelRequestBody, onStream: handleModelStreamDelta, timeouts: modelTimeouts });
-                } catch (err) {
-                    clearInterval(heartbeat);
-                    handleModelCallFailure({
-                        err,
-                        backend,
-                        requestModel,
-                        step,
-                        startedAt: modelCallStartedAt,
-                        requestBody: modelRequestBody,
-                        label: 'Model call failed',
+                const requestModel = requestModelForCapabilities;
+                const call = backend === 'llamacpp' ? callLlamaCppWithTools : callOllamaWithTools;
+                let responseDetails, responseElapsedMs, content, toolCalls, noToolAction;
+                let finalOnly = false;
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    const stepTools = finalOnly ? [] : tools;
+                    const requestBody = buildAgentModelRequestBody({
+                        backend, model: requestModel, messages, tools: stepTools, options: modelOptions,
+                        think: attempt === 0 && think === true,
                     });
-                    stopRun = true;
-                    break;
-                }
-                clearInterval(heartbeat);
-
-                let responseElapsedMs = Date.now() - modelCallStartedAt;
-                writer.write(JSON.stringify(buildModelStepDiagnostics({
-                    response,
-                    backend,
-                    model: requestModel,
-                    step,
-                    elapsedMs: responseElapsedMs,
-                    requestBody: modelRequestBody,
-                })));
-                let responseDetails = extractResponseDetails(response, backend);
-                let toolCalls = extractToolCalls(response, backend);
-                let content = extractContent(response, backend);
-                let noToolAction = decideNoToolResponseAction({
-                    content,
-                    thinking: responseDetails.thinking,
-                    toolCalls,
-                    emptyRetryAttempted: false,
-                });
-                if (noToolAction === 'retry_empty_response') {
-                    writer.write(JSON.stringify(buildEmptyModelResponseEvent({
-                        model: requestModel,
-                        backend,
-                        step,
-                        elapsedMs: responseElapsedMs,
-                        details: responseDetails,
-                        retryAttempted: false,
-                        canResume: false,
-                    })));
-                    writer.write(JSON.stringify({
-                        type: 'status',
-                        phase: 'empty_response_retry',
-                        text: 'Model returned an empty response. Asking once for a concise final answer...',
-                        step,
-                        maxSteps: maxComputeSteps,
-                    }));
-
-                    const retryMessages = buildEmptyResponseRetryMessages(messages);
-                    const retryRequestBody = buildAgentModelRequestBody({
-                        backend,
-                        model: requestModel,
-                        messages: retryMessages,
-                        tools,
-                        options: modelOptions,
-                        think,
-                    });
-                    const retryStartedAt = Date.now();
-                    const retryHeartbeat = setInterval(() => writer.write(JSON.stringify({ type: 'heartbeat' })), 15000);
+                    const startedAt = Date.now();
+                    const heartbeat = setInterval(() => writer.write(JSON.stringify({ type: 'heartbeat' })), 15000);
+                    let response;
                     try {
-                        streamedContentForCurrentResponse = false;
-                        response = backend === 'llamacpp'
-                            ? await callLlamaCppWithTools(retryMessages, tools, requestModel, { requestBody: retryRequestBody, onStream: handleModelStreamDelta, timeouts: modelTimeouts })
-                            : await callOllamaWithTools(retryMessages, tools, requestModel, { requestBody: retryRequestBody, onStream: handleModelStreamDelta, timeouts: modelTimeouts });
-                        messages = retryMessages;
-                    } catch (err) {
-                        clearInterval(retryHeartbeat);
-                        handleModelCallFailure({
-                            err,
-                            backend,
-                            requestModel,
-                            step,
-                            startedAt: retryStartedAt,
-                            requestBody: retryRequestBody,
-                            label: 'Model retry failed',
+                        response = await call(messages, stepTools, requestModel, {
+                            requestBody, onStream: handleModelStreamDelta, timeouts: modelTimeouts, signal,
                         });
+                    } catch (err) {
+                        flushDeltas();
+                        if (isRunCancelled(runId)) markRunCancelled(step);
+                        else handleModelCallFailure({ err, backend, requestModel, step, startedAt, requestBody, label: 'Model call failed' });
+                        stopRun = true;
+                        break;
+                    } finally {
+                        clearInterval(heartbeat);
+                    }
+                    flushDeltas();
+                    if (isRunCancelled(runId)) {
+                        markRunCancelled(step);
                         stopRun = true;
                         break;
                     }
-                    clearInterval(retryHeartbeat);
-
-                    responseElapsedMs = Date.now() - retryStartedAt;
+                    responseElapsedMs = Date.now() - startedAt;
                     writer.write(JSON.stringify(buildModelStepDiagnostics({
-                        response,
-                        backend,
-                        model: requestModel,
-                        step,
-                        elapsedMs: responseElapsedMs,
-                        requestBody: retryRequestBody,
+                        response, backend, model: requestModel, step, elapsedMs: responseElapsedMs, requestBody,
                     })));
                     responseDetails = extractResponseDetails(response, backend);
-                    toolCalls = extractToolCalls(response, backend);
-                    content = extractContent(response, backend);
+                    ({ content, toolCalls } = responseDetails);
                     noToolAction = decideNoToolResponseAction({
-                        content,
-                        thinking: responseDetails.thinking,
-                        toolCalls,
-                        emptyRetryAttempted: true,
-                        reasoningRetryAttempted: true,
+                        ...responseDetails, emptyRetryAttempted: attempt > 0, reasoningRetryAttempted: attempt > 0,
                     });
-                }
-                if (noToolAction === 'retry_reasoning_only') {
-                    writer.write(JSON.stringify(buildReasoningOnlyResponseEvent({
-                        model: requestModel,
-                        backend,
-                        step,
-                        elapsedMs: responseElapsedMs,
-                        details: responseDetails,
-                        retryAttempted: false,
-                        canResume: false,
+
+                    if (noToolAction === 'use_tools') {
+                        const invalid = responseDetails.rawParseError || responseDetails.finishReason === 'length'
+                            || responseDetails.doneReason === 'length'
+                            || toolCalls.some(tc => !stepTools.some(t => t.function.name === tc.name));
+                        const batch = toolCalls.map(toolSignature).sort();
+                        // An intervening edit may make a repeated read or test useful.
+                        const matches = previous => batch.every(key => previous.includes(key));
+                        const repeated = (recentBatches.length && matches(recentBatches.at(-1)))
+                            || recentBatches.filter(matches).length >= 2;
+                        const searchOnly = toolCalls.every(tc => tc.name === 'webSearch');
+                        const looping = repeated || (searchOnly && searches >= 3) || failedSteps >= 3;
+                        if (!invalid && !looping && new Set(batch).size === batch.length) {
+                            recentBatches.push(batch);
+                            if (recentBatches.length > 5) recentBatches.shift();
+                            searches = searchOnly ? searches + 1 : 0;
+                            break;
+                        }
+                        if (attempt) throw new Error('Agent stopped an invalid or repeated tool request after recovery.');
+                        finalOnly = true;
+                        writer.write(JSON.stringify({
+                            type: 'status', phase: 'final_answer', step, maxSteps: maxComputeSteps,
+                            text: 'Stopping invalid or repeated tool calls. Summarizing results…',
+                        }));
+                        messages.push(buildPostToolFinalAnswerGuardMessage());
+                        continue;
+                    }
+                    if (!noToolAction.startsWith('retry_')) break;
+                    const reasoning = noToolAction === 'retry_reasoning_only';
+                    const event = reasoning ? buildReasoningOnlyResponseEvent : buildEmptyModelResponseEvent;
+                    writer.write(JSON.stringify(event({
+                        model: requestModel, backend, step, elapsedMs: responseElapsedMs,
+                        details: responseDetails, retryAttempted: false, canResume: false,
                     })));
                     writer.write(JSON.stringify({
-                        type: 'status',
-                        phase: 'reasoning_only_retry',
-                        text: 'Model returned reasoning without a final answer. Asking once for a final answer or valid tool call...',
-                        step,
-                        maxSteps: maxComputeSteps,
+                        type: 'status', phase: noToolAction, step, maxSteps: maxComputeSteps,
+                        text: 'No answer yet. Retrying once with thinking off…',
                     }));
-
-                    const retryMessages = buildReasoningOnlyRetryMessages(messages);
-                    const retryRequestBody = buildAgentModelRequestBody({
-                        backend,
-                        model: requestModel,
-                        messages: retryMessages,
-                        tools,
-                        options: modelOptions,
-                        think,
-                    });
-                    const retryStartedAt = Date.now();
-                    const retryHeartbeat = setInterval(() => writer.write(JSON.stringify({ type: 'heartbeat' })), 15000);
-                    try {
-                        streamedContentForCurrentResponse = false;
-                        response = backend === 'llamacpp'
-                            ? await callLlamaCppWithTools(retryMessages, tools, requestModel, { requestBody: retryRequestBody, onStream: handleModelStreamDelta, timeouts: modelTimeouts })
-                            : await callOllamaWithTools(retryMessages, tools, requestModel, { requestBody: retryRequestBody, onStream: handleModelStreamDelta, timeouts: modelTimeouts });
-                        messages = retryMessages;
-                    } catch (err) {
-                        clearInterval(retryHeartbeat);
-                        handleModelCallFailure({
-                            err,
-                            backend,
-                            requestModel,
-                            step,
-                            startedAt: retryStartedAt,
-                            requestBody: retryRequestBody,
-                            label: 'Model retry failed',
-                        });
-                        stopRun = true;
-                        break;
-                    }
-                    clearInterval(retryHeartbeat);
-
-                    responseElapsedMs = Date.now() - retryStartedAt;
-                    writer.write(JSON.stringify(buildModelStepDiagnostics({
-                        response,
-                        backend,
-                        model: requestModel,
-                        step,
-                        elapsedMs: responseElapsedMs,
-                        requestBody: retryRequestBody,
-                    })));
-                    responseDetails = extractResponseDetails(response, backend);
-                    toolCalls = extractToolCalls(response, backend);
-                    content = extractContent(response, backend);
-                    noToolAction = decideNoToolResponseAction({
-                        content,
-                        thinking: responseDetails.thinking,
-                        toolCalls,
-                        emptyRetryAttempted: true,
-                        reasoningRetryAttempted: true,
-                    });
+                    messages = reasoning ? buildReasoningOnlyRetryMessages(messages) : buildEmptyResponseRetryMessages(messages);
                 }
-                if (content && content.trim() && !streamedContentForCurrentResponse) writer.write(JSON.stringify({ type: 'content', text: content }));
+                if (stopRun) break;
 
                 if (!toolCalls || toolCalls.length === 0) {
                     if (noToolAction === 'pause_empty_response') {
@@ -2868,6 +2704,11 @@ async function executeDurableAgentRun(runId, body = {}) {
                         stepsCompleted = step;
                         stopRun = true;
                         break;
+                    }
+                    if (content && (responseDetails.finishReason === 'length' || responseDetails.doneReason === 'length')) {
+                        const text = '\n\n*The token limit cut this answer short. Ask to continue or adjust Max Tokens.*';
+                        writer.write(JSON.stringify({ type: 'content', text }));
+                        content += text;
                     }
                     if (content && content.trim()) {
                         messages.push({ role: 'assistant', content });
@@ -2952,6 +2793,7 @@ async function executeDurableAgentRun(runId, body = {}) {
                     throw err;
                 }
 
+                failedSteps = execResults.every(item => item.error) ? failedSteps + 1 : 0;
                 const touched = [...new Set(execResults.flatMap(({ tc }) => {
                     const args = tc.args || {};
                     if (['writeFile', 'replaceInFile', 'applyPatch', 'deleteFile', 'appendFile', 'mkdir'].includes(tc.name)) return args.path ? [args.path] : [];
@@ -2966,13 +2808,16 @@ async function executeDurableAgentRun(runId, body = {}) {
                 }
 
                 if (backend === 'llamacpp') {
-                    messages.push({ role: 'assistant', content: '', tool_calls: execResults.map(({ tc }) => ({ id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.args) } })) });
+                    messages.push({ role: 'assistant', content, tool_calls: execResults.map(({ tc }) => ({
+                        id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.args) },
+                    })) });
                     for (const { tc, result } of execResults) messages.push({ role: 'tool', tool_call_id: tc.id, content: String(result) });
                 } else {
-                    messages.push({ role: 'assistant', content: '', tool_calls: execResults.map(({ tc }) => ({ function: { name: tc.name, arguments: tc.args } })) });
-                    for (const { result } of execResults) messages.push({ role: 'tool', content: String(result) });
+                    messages.push({ role: 'assistant', content, tool_calls: execResults.map(({ tc }, index) => ({
+                        function: { index, name: tc.name, arguments: tc.args },
+                    })) });
+                    for (const { tc, result } of execResults) messages.push({ role: 'tool', tool_name: tc.name, content: String(result) });
                 }
-                messages.push(buildPostToolFinalAnswerGuardMessage());
 
                 updateRun(runId, {
                     latestMessages: messages,
@@ -2984,13 +2829,16 @@ async function executeDurableAgentRun(runId, body = {}) {
                 stepsCompleted = step;
 
                 const tokenEstimate = estimateTokens(messages);
-                const ctxLimit = backend === 'llamacpp' ? llamaCtxSize : await getModelContextLimit(model || 'llama3.2').catch(() => 32768);
-                const compressionThreshold = Math.floor(ctxLimit * 0.65);
+                contextLimit ||= await getModelContextLimit(requestModel);
+                const compressionThreshold = Math.floor(contextLimit * 0.65);
                 if (tokenEstimate > compressionThreshold) {
                     const KEEP_HEAD = 3;
                     const KEEP_TAIL = 6;
-                    const middleStart = KEEP_HEAD;
-                    const middleEnd = Math.max(KEEP_HEAD, messages.length - KEEP_TAIL);
+                    // Never split a tool result from its assistant call, or summarize the user's task.
+                    let middleStart = Math.max(KEEP_HEAD, messages.findLastIndex(m => m.role === 'user') + 1);
+                    while (messages[middleStart]?.role === 'tool') middleStart++;
+                    let middleEnd = Math.max(middleStart, messages.length - KEEP_TAIL);
+                    while (middleEnd > middleStart && messages[middleEnd]?.role === 'tool') middleEnd--;
                     const middle = messages.slice(middleStart, middleEnd);
                     if (middle.length >= 2) {
                         try {
@@ -3257,6 +3105,7 @@ function handleAgentRunCancel(req, res) {
     if (!isRunActive(runId)) {
         const run = getRun(runId);
         if (!run) return res.status(404).json({ error: 'Run not found' });
+        if (['completed', 'failed', 'cancelled'].includes(run.status)) return res.json({ ok: true, run });
         return res.json({
             ok: true,
             run: setRunStatus(runId, 'cancelled', {
@@ -3308,192 +3157,99 @@ function handleAgentChat(req, res) {
 
 // --- Ollama Proxy handler ---
 
-async function handleOllamaProxy(req, res) {
-    const originalPath = req.params[0];
-    const ollamaPath = '/' + originalPath;
-    const ALLOWED_OLLAMA_PATHS = ['/api/tags', '/api/chat', '/api/generate', '/api/show', '/api/pull', '/api/delete'];
-
-    if (!ALLOWED_OLLAMA_PATHS.some(allowedPath => ollamaPath.startsWith(allowedPath))) {
-        console.warn(`Forbidden: Path '${ollamaPath}' not allowed.`);
-        return res.status(403).send('Forbidden: Path not allowed.');
-    }
-
+async function streamOllamaChat(req, res, baseUrl) {
+    const { _webSearch, _deepResearch, _memory, _workingMemory, _saveToMemory, ...payload } = req.body || {};
+    if (!Array.isArray(payload.messages)) return res.status(400).json({ error: 'Chat messages required.' });
+    const context = await augmentChatMessages(payload.messages, {
+        allowHeuristicSearch: false,
+        webSearchRequested: _webSearch === true,
+        deepResearchRequested: _deepResearch === true,
+        memoryRequested: _memory === true,
+        workingMemory: _workingMemory,
+        saveToMemory: _saveToMemory,
+    });
+    if (res.destroyed) return;
+    const cloud = /:cloud|\.cloud|-cloud$/i.test(payload.model);
+    const timeouts = {
+        connectionMs: 10000,
+        firstTokenMs: parsePositiveInt(process.env.OLLAMA_CHAT_FIRST_TOKEN_TIMEOUT_MS, cloud ? 300000 : 180000),
+        inactivityMs: parsePositiveInt(process.env.OLLAMA_CHAT_INACTIVITY_TIMEOUT_MS, cloud ? 300000 : 120000),
+        maxStepMs: parsePositiveInt(process.env.OLLAMA_CHAT_MAX_STREAM_MS, 3600000),
+    };
+    const timer = createStreamingTimeouts({ backend: 'Ollama', timeouts });
+    res.once('close', () => timer.abort());
     try {
-        const ollamaBaseUrl = await resolveOllamaBaseUrl('/api/tags');
-        const targetUrlString = ollamaBaseUrl + ollamaPath;
-        console.log(`Proxying request: ${req.method} ${req.originalUrl} -> ${targetUrlString}`);
-        const targetUrl = new URL(targetUrlString);
-        const requestClient = targetUrl.protocol === 'https:' ? https : http;
-
-        // Construct headers for the outgoing request to Ollama
-        const ollamaRequestHeaders = {
-            'host': targetUrl.host, // Include port when the upstream uses a custom port
-            'accept': req.headers['accept'] || '*/*', // Pass through accept or default
-            'user-agent': req.headers['user-agent'] || 'OllamaBroProxy/1.0', // Pass through user-agent or set a custom one
-            // We will set Content-Type and Content-Length specifically when sending the body
-        };
-
-        const options = {
-            hostname: targetUrl.hostname,
-            port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
-            path: targetUrl.pathname + targetUrl.search,
-            method: req.method,
-            headers: ollamaRequestHeaders, // Use our more controlled set of headers
-        };
-
-        // Set by deep research path to append a sources block after the model response
-        let exaSourcesBlock = null;
-        // Search metadata for frontend search step UI
-        let ollamaSearchMeta = null;
-        // Context breakdown for segmented meter
-        let ollamaContextBreakdown = null;
-        let ollamaMemoryMeta = null;
-
-        const proxyReq = requestClient.request(options, (proxyRes) => {
-            console.log(`Proxy to Ollama: Received response status: ${proxyRes.statusCode}`);
-            console.log('Proxy to Ollama: Received response headers:', JSON.stringify(proxyRes.headers, null, 2));
-            res.writeHead(proxyRes.statusCode, proxyRes.headers);
-
-            // Emit search metadata event before model response starts
-            if (ollamaSearchMeta && proxyRes.statusCode === 200) {
-                res.write(JSON.stringify({ _searchEvent: ollamaSearchMeta }) + '\n');
-            }
-            // Emit context breakdown for segmented meter
-            if (ollamaContextBreakdown && proxyRes.statusCode === 200) {
-                res.write(JSON.stringify({ _contextBreakdown: ollamaContextBreakdown }) + '\n');
-            }
-            if (ollamaMemoryMeta && proxyRes.statusCode === 200) {
-                res.write(JSON.stringify({ _memoryEvent: ollamaMemoryMeta }) + '\n');
-            }
-
-            if (!exaSourcesBlock) {
-                proxyRes.pipe(res, { end: true });
-            } else {
-                // Intercept stream to inject sources block before the final done chunk
-                let lineBuffer = '';
-                proxyRes.on('data', chunk => {
-                    lineBuffer += chunk.toString();
-                    const lines = lineBuffer.split('\n');
-                    lineBuffer = lines.pop();
-                    for (const line of lines) {
-                        if (!line.trim()) { res.write('\n'); continue; }
-                        try {
-                            const parsed = JSON.parse(line);
-                            if (parsed.done === true) {
-                                const sourcesChunk = { model: parsed.model || '', created_at: new Date().toISOString(), message: { role: 'assistant', content: exaSourcesBlock }, done: false };
-                                res.write(JSON.stringify(sourcesChunk) + '\n');
-                            }
-                        } catch (e) { /* not JSON, forward as-is */ }
-                        res.write(line + '\n');
-                    }
-                });
-                proxyRes.on('end', () => {
-                    if (lineBuffer.trim()) {
-                        try {
-                            const parsed = JSON.parse(lineBuffer);
-                            if (parsed.done === true) {
-                                const sourcesChunk = { model: parsed.model || '', created_at: new Date().toISOString(), message: { role: 'assistant', content: exaSourcesBlock }, done: false };
-                                res.write(JSON.stringify(sourcesChunk) + '\n');
-                            }
-                        } catch (e) { /* not JSON */ }
-                        res.write(lineBuffer + '\n');
-                    }
-                    console.log('Proxy to Ollama: Response stream from Ollama ended.');
-                    res.end();
-                });
-            }
-            proxyRes.on('error', (err) => console.error('Proxy to Ollama: Error on response stream from Ollama:', err));
+        timer.onConnected();
+        const upstream = await fetch(baseUrl + '/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, messages: context.messages, stream: true }),
+            signal: timer.signal,
         });
-
-        // Pull requests can take many minutes; cloud models route through external APIs so also need more headroom
-        const reqModelName = String(req.body?.model || '').toLowerCase();
-        const isCloudModelReq = reqModelName.includes(':cloud') || reqModelName.includes('.cloud') || reqModelName.endsWith('-cloud');
-        const OLLAMA_REQUEST_TIMEOUT = ollamaPath.startsWith('/api/pull') ? 1800000
-            : isCloudModelReq ? 300000  // 5 min for cloud models (they call external APIs)
-            : 60000;
-        proxyReq.setTimeout(OLLAMA_REQUEST_TIMEOUT, () => {
-            console.error(`Proxy to Ollama: Request timed out after ${OLLAMA_REQUEST_TIMEOUT / 1000}s. Aborting.`);
-            proxyReq.abort();
-            if (!res.headersSent) res.status(504).send('Gateway Timeout: Ollama did not respond.');
-        });
-
-        proxyReq.on('error', (err) => {
-            console.error('Proxy to Ollama: Request error:', err);
-            if (!res.headersSent) res.status(502).send('Bad Gateway: Proxy request to Ollama failed.');
-        });
-
-        proxyReq.on('socket', (socket) => {
-            console.log('Proxy to Ollama: Socket assigned.');
-            socket.on('connect', () => console.log('Proxy to Ollama: Socket connected.'));
-            socket.on('timeout', () => console.error('Proxy to Ollama: Socket timeout event.'));
-        });
-
-        if ((req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') && req.rawBody) {
-            let bodyToSend = req.rawBody;
-            let contentType = req.headers['content-type'] || 'application/json';
-
-            // Check if the request is for the chat API and is JSON
-            if (ollamaPath.startsWith('/api/chat') && contentType === 'application/json') {
-                try {
-                    const ollamaPayload = JSON.parse(req.rawBody);
-
-                    // Ensure streaming: true for /api/chat
-                    // Ollama defaults to streaming if 'stream' is not present or true.
-                    if (ollamaPayload.hasOwnProperty('stream') && ollamaPayload.stream === false) {
-                        ollamaPayload.stream = true;
-                        console.log('Proxy to Ollama: Modified payload for /api/chat to ensure streaming (changed stream:false to stream:true).');
-                    } else if (!ollamaPayload.hasOwnProperty('stream')) {
-                        ollamaPayload.stream = true;
-                        console.log('Proxy to Ollama: Modified payload for /api/chat to ensure streaming (added stream:true).');
-                    }
-                    // If ollamaPayload.stream is already true, no changes needed to the stream property.
-
-                    ollamaMemoryMeta = null;
-                    const augmentation = await augmentChatMessages(ollamaPayload.messages || [], {
-                        webSearchRequested: ollamaPayload._webSearch === true,
-                        deepResearchRequested: ollamaPayload._deepResearch === true,
-                        memoryRequested: ollamaPayload._memory === true,
-                        workingMemory: ollamaPayload._workingMemory || null,
-                        saveToMemory: ollamaPayload._saveToMemory,
-                    }, 'Search');
-                    ollamaPayload.messages = augmentation.messages;
-                    exaSourcesBlock = augmentation.sourcesBlock;
-                    ollamaSearchMeta = augmentation.searchMeta;
-                    ollamaMemoryMeta = augmentation.memoryMeta;
-                    ollamaContextBreakdown = augmentation.contextBreakdown;
-
-                    delete ollamaPayload._webSearch; // strip internal flag before forwarding
-                    delete ollamaPayload._deepResearch; // strip internal flag before forwarding
-                    delete ollamaPayload._memory; // strip internal flag before forwarding
-                    delete ollamaPayload._workingMemory; // strip internal flag before forwarding
-                    delete ollamaPayload._saveToMemory; // strip internal flag before forwarding
-
-                    bodyToSend = JSON.stringify(ollamaPayload);
-                } catch (e) {
-                    console.error('Proxy to Ollama: Error parsing/modifying JSON body for /api/chat, sending raw body as fallback:', e.message);
-                    // Fallback to sending rawBody if parsing/stringifying fails, bodyToSend remains req.rawBody
-                }
+        if (!upstream.ok) return res.status(upstream.status).send(await upstream.text());
+        res.setHeader('Content-Type', 'application/x-ndjson');
+        const write = data => res.write(JSON.stringify(data) + '\n');
+        if (context.searchMeta) write({ _searchEvent: context.searchMeta });
+        if (context.memoryMeta) write({ _memoryEvent: context.memoryMeta });
+        if (context.contextBreakdown) write({ _contextBreakdown: context.contextBreakdown });
+        let hasAnswer = false;
+        await ChatStream.read(upstream.body, chunk => {
+            timer.onData();
+            if (chunk.message?.content?.trim()) hasAnswer = true;
+            if (chunk.done && context.sourcesBlock && hasAnswer) {
+                write({ message: { content: context.sourcesBlock }, done: false });
             }
+            write(chunk);
+        });
+        res.end();
+    } catch (err) {
+        if (res.destroyed || res.writableEnded) return;
+        const timeout = timer.getTimeoutError();
+        const error = timeout?.message || err.cause?.message || err.message;
+        if (!res.headersSent) return res.status(timeout ? 504 : 502).json({ error });
+        res.end(JSON.stringify({ error, done: true, done_reason: timeout?.timeoutPhase || 'error' }) + '\n');
+    } finally {
+        timer.clear();
+        timer.abort();
+    }
+}
 
-            console.log(`Proxy to Ollama: Sending request body to Ollama (Path: ${ollamaPath}):`, bodyToSend);
+async function handleOllamaProxy(req, res) {
+    const pathname = '/' + req.params[0];
+    const allowed = ['/api/tags', '/api/chat', '/api/generate', '/api/show', '/api/pull', '/api/delete'];
+    if (!allowed.includes(pathname)) return res.status(403).send('Forbidden: Path not allowed.');
+    try {
+        const baseUrl = await resolveOllamaBaseUrl('/api/tags');
+        if (res.destroyed) return;
+        if (pathname === '/api/chat') return await streamOllamaChat(req, res, baseUrl);
 
-            proxyReq.setHeader('Content-Type', contentType); // Use the original or default content type
-            proxyReq.setHeader('Content-Length', Buffer.byteLength(bodyToSend));
-
-            proxyReq.write(bodyToSend);
-            proxyReq.end();
-        } else if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
-            console.warn('Proxy to Ollama: POST/PUT/PATCH request, but req.rawBody is not set. Attempting to pipe.');
-            // This path should ideally not be hit if rawBody middleware works.
-            // If piping, Node will set Content-Length and Content-Type if possible, but it can be less reliable.
-            req.pipe(proxyReq, { end: true });
-        } else {
-            proxyReq.end();
+        const target = new URL(baseUrl + pathname);
+        const client = target.protocol === 'https:' ? https : http;
+        const headers = { accept: req.headers.accept || '*/*' };
+        if (req.rawBody) {
+            headers['content-type'] = req.headers['content-type'] || 'application/json';
+            headers['content-length'] = Buffer.byteLength(req.rawBody);
         }
-
+        const proxyReq = client.request(target, { method: req.method, headers }, upstream => {
+            res.writeHead(upstream.statusCode, upstream.headers);
+            upstream.on('error', () => res.destroy());
+            upstream.pipe(res);
+        });
+        res.once('close', () => proxyReq.destroy());
+        proxyReq.setTimeout(pathname === '/api/pull' ? 1800000 : 300000, () => {
+            if (!res.headersSent) res.status(504).send('Ollama timed out.');
+            else res.destroy();
+            proxyReq.destroy();
+        });
+        proxyReq.on('error', () => {
+            if (res.destroyed || res.writableEnded) return;
+            if (!res.headersSent) res.status(502).send('Ollama request failed.');
+            else res.destroy();
+        });
+        proxyReq.end(req.rawBody);
     } catch (error) {
-        console.error('Error in proxy logic:', error);
-        if (!res.headersSent) res.status(500).send('Internal proxy error.');
+        if (!res.headersSent) res.status(502).json({ error: error.message });
+        else res.destroy();
     }
 }
 
@@ -3514,7 +3270,6 @@ module.exports = {
     llamaGpuLayers,
     llamaCtxSize,
     waitForLlamaServer,
-    modelContextLimitCache,
     estimateTokens,
     getModelContextLimit,
     callOllamaSync,
@@ -3547,6 +3302,7 @@ module.exports = {
     handleLlamacppStop,
     handleLlamacppDelete,
     handleLlamacppChat,
+    streamLlamaCppChat,
     handleDetectContextLimit,
     handleLlmfitRecommend,
     handleResearch,

@@ -14,11 +14,11 @@ function unpackedPath(...segments) {
 
 // ── Skills ────────────────────────────────────────────────────────────────────
 
-const BUILTIN_SKILLS_DIR = path.join(__dirname, '..', 'resources', 'skills');
+const BUILTIN_SKILLS_DIR = unpackedPath('..', 'resources', 'skills');
 let loadedSkills = []; // [{ name, description, builtin, dir }]
 
 function parseSkillFrontmatter(md) {
-    const parts = md.split(/^---\s*$/m);
+    const parts = md.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/^---\s*$/m);
     if (parts.length < 3) return {};
     const meta = {};
     for (const line of parts[1].split('\n')) {

@@ -235,6 +235,7 @@ app.use(cors(corsOptions));
 app.use((req, res, next) => {
     if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
         let data = '';
+        req.setEncoding('utf8');
         req.on('data', chunk => {
             data += chunk;
         });
@@ -781,6 +782,7 @@ app.post('/api/memory/extract', async (req, res) => {
                 const payload = JSON.stringify({
                     model,
                     messages: [{ role: 'user', content: extractionPrompt }],
+                    chat_template_kwargs: { enable_thinking: false },
                     temperature: 0,
                     stream: false,
                 });
