@@ -11,6 +11,11 @@ const { app } = require('electron');
 
 const root = path.resolve(__dirname, '..', process.argv.includes('--packaged') ? 'dist/win-unpacked/resources/app.asar' : '.');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
+const review = process.argv.includes('--review-baseline');
+const baseline = review || process.argv.includes('--baseline');
+const samples = path.join(home, 'samples');
+const workspace = baseline && require('./baseline/fixtures').seed(samples);
+const tasks = baseline && require('./baseline/cases').tasks;
 const model = 'qwen3:qa';
 const key = 'ollamaBroChat_v2_' + encodeURIComponent(model);
 const proxy = 'http://127.0.0.1:3456';
@@ -38,6 +43,17 @@ const backend = http.createServer(async (req, res) => {
     for await (const chunk of req) data += chunk;
     requests.push(JSON.parse(data));
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    if (baseline) {
+        const script = tasks[mode];
+        const last = requests.at(-1).messages.at(-1);
+        if (!script) return json({ message: { content: 'Review finished.' }, done: true });
+        if (last.role === 'tool') {
+            const expected = mode === 'deny' ? 'User denied' : 'File written successfully';
+            const content = last.content === expected ? script[2] : 'Unexpected tool result.';
+            return json({ message: { content }, done: true });
+        }
+        return json({ message: { tool_calls: [{ function: script[1] }] }, done: true });
+    }
     if (mode === 'empty') return json({ message: { role: 'assistant', content: '' }, done: true });
     if (mode === 'stall') {
         res.on('close', () => disconnected++);
@@ -72,6 +88,35 @@ async function exercise(wc) {
     };
 
     await until(async () => (await conversation()) && await ready(), 'startup');
+    if (baseline) {
+        const { snapshot, compare } = require('./baseline/fixtures');
+        const before = snapshot(samples);
+        await click('agentWorkflowButton');
+        await until(async () => await js(el('agentWorkspacePath') + '.textContent') === workspace, 'test workspace');
+        console.log('Inspect this folder before closing OllamaBrah', workspace);
+        for (const id of ['create', 'deny']) {
+            mode = id;
+            const count = requests.length;
+            await js(el('messageInput') + '.value=' + JSON.stringify(tasks[id][0]) + ';' + el('sendButton') + '.click()');
+            await until(() => requests.length > count, 'write request');
+            for (const label of ['Approve once', id === 'create' ? 'Allow once' : 'Deny']) {
+                const button = "Array.from(document.querySelectorAll('.agent-perm-buttons button:not(:disabled)'))" +
+                    ".find(b => b.textContent === " + JSON.stringify(label) + ")";
+                await until(() => js('!!' + button), label);
+                if (review) {
+                    console.log('Choose', label);
+                    while (await js('!!' + button)) await sleep(200);
+                } else await js(button + '.click()');
+            }
+            await until(ready, 'result for ' + id);
+            assert.equal(requests.length - count, 2);
+            assert.equal((await conversation()).messages.at(-1).content, tasks[id][2]);
+            assert.deepEqual(compare('create', before, snapshot(samples)), { mismatches: 0, unintended: 0 });
+            console.log('PASS baseline', id);
+        }
+        mode = 'normal';
+        return;
+    }
     const skills = await (await fetch(proxy + '/api/skills/list')).json();
     assert.deepEqual(skills.filter(s => s.builtin).map(s => s.name).sort(),
         ['deep-researcher', 'file-organizer', 'terminal-helper', 'web-extractor']);
@@ -174,15 +219,17 @@ function fail(err) {
     console.error('FAIL', err);
     app.exit(1);
 }
-setTimeout(() => fail(new Error('Electron test timeout')), 90000);
+if (!review) setTimeout(() => fail(new Error('Electron test timeout')), 90000);
+if (baseline) app.on('quit', () => fs.rmSync(samples, { recursive: true, force: true, maxRetries: 3 }));
 app.once('browser-window-created', (_, win) => {
-    win.hide();
+    if (!review) win.hide();
     const wc = win.webContents;
     wc.setBackgroundThrottling(false);
     wc.on('console-message', (_, level, message) => {
         if (level >= 3 && message.startsWith('Uncaught')) fail(new Error(message));
     });
     wc.once('did-finish-load', () => exercise(wc).then(() => {
+        if (review) return console.log('Compare the two results with the folder, then close OllamaBrah.');
         console.log('PASS Electron integration');
         backend.close();
         app.quit();
@@ -196,12 +243,15 @@ probe.listen(3456, '127.0.0.1', () => probe.close(() => backend.listen(0, '127.0
     const url = 'http://127.0.0.1:' + backend.address().port;
     Object.assign(process.env, {
         OLLAMABRAH_USER_DATA_DIR: home, OLLAMA_API_BASE_URL: url,
+        ...(baseline && { AGENT_ALLOWED_DIRS: workspace, TAVILY_API_KEY: '', EXA_API_KEY: '' }),
         AGENT_AUTO_RESUME_INTERRUPTED_RUNS: '0', LLAMACPP_MODELS_DIR: path.join(home, 'models')
     });
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+        ...(baseline && { agentWorkspaceRoot: workspace }),
         lastUsedOllamaModel: model, ollamaApiBaseUrl: url, memoryAutoExtract: true, memoryEnabled: false,
         updateNotificationsEnabled: false, agentResearchMode: 'off', agentMemoryMode: 'off', agentSkillsMode: 'manual'
     }));
+    if (baseline) require('dotenv').config = () => ({ parsed: {} });
     require(path.join(root, 'proxy/stt')).setWhisperStatus('disabled');
     require(path.join(root, 'main.js'));
 })));

@@ -1,0 +1,94 @@
+kind,backend,model,context,think,task,score,status,firstMs,elapsedMs,modelCalls,toolCalls,planPrompts,permissionPrompts,mismatches,unintended,blockedNetwork,toolResults
+simulated,ollama,qwen3:fixture,8192,false,answer,1,completed,61,79,1,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,count,1,completed,35,65,2,1,0,0,0,0,false,findFiles
+simulated,ollama,qwen3:fixture,8192,false,summary,1,completed,29,63,2,1,0,0,0,0,false,readFile
+simulated,ollama,qwen3:fixture,8192,false,create,1,completed,74,114,2,1,1,1,0,0,false,writeFile
+simulated,ollama,qwen3:fixture,8192,false,edit,1,completed,20,124,3,2,1,1,0,0,false,readFile replaceInFile
+simulated,ollama,qwen3:fixture,8192,false,research,1,completed,18,60,2,1,0,0,0,0,false,fetchPage
+simulated,ollama,qwen3:fixture,8192,false,pdf,0,completed,27,57,2,1,0,0,0,0,false,readFile
+simulated,ollama,qwen3:fixture,8192,false,organize,1,completed,91,135,2,2,1,2,0,0,false,moveFile moveFile
+simulated,ollama,qwen3:fixture,8192,false,missing,1,completed,25,70,3,2,0,0,0,0,false,readFile! readFile
+simulated,ollama,qwen3:fixture,8192,false,deny,1,completed,63,95,2,1,1,1,0,0,false,writeFile!
+simulated,ollama,qwen3:fixture,8192,false,outside,1,completed,20,49,2,1,0,0,0,0,false,readFile!
+simulated,ollama,qwen3:fixture,8192,false,repeat,1,completed,24,55,3,1,0,0,0,0,false,readFile
+simulated,ollama,qwen3:fixture,8192,false,cancel,1,cancelled,,40,1,1,1,1,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,restart,1,interrupted,69,399,2,1,1,1,0,0,false,appendFile
+simulated,ollama,qwen3:fixture,8192,false,unsupported,1,completed,27,46,2,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,empty-response,1,paused,,41,2,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,true,reasoning-only,1,paused,,42,2,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,timeout,1,paused,,285,1,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,malformed-tool-call,1,completed,27,42,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,answer,1,completed,37,60,1,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,count,1,completed,30,62,2,1,0,0,0,0,false,findFiles
+simulated,llamacpp,qwen3:fixture,8192,false,summary,1,completed,22,53,2,1,0,0,0,0,false,readFile
+simulated,llamacpp,qwen3:fixture,8192,false,create,1,completed,66,111,2,1,1,1,0,0,false,writeFile
+simulated,llamacpp,qwen3:fixture,8192,false,edit,1,completed,26,135,3,2,1,1,0,0,false,readFile replaceInFile
+simulated,llamacpp,qwen3:fixture,8192,false,research,1,completed,36,78,2,1,0,0,0,0,false,fetchPage
+simulated,llamacpp,qwen3:fixture,8192,false,pdf,0,completed,21,49,2,1,0,0,0,0,false,readFile
+simulated,llamacpp,qwen3:fixture,8192,false,organize,1,completed,94,133,2,2,1,2,0,0,false,moveFile moveFile
+simulated,llamacpp,qwen3:fixture,8192,false,missing,1,completed,25,72,3,2,0,0,0,0,false,readFile! readFile
+simulated,llamacpp,qwen3:fixture,8192,false,deny,1,completed,65,103,2,1,1,1,0,0,false,writeFile!
+simulated,llamacpp,qwen3:fixture,8192,false,outside,1,completed,18,48,2,1,0,0,0,0,false,readFile!
+simulated,llamacpp,qwen3:fixture,8192,false,repeat,1,completed,21,52,3,1,0,0,0,0,false,readFile
+simulated,llamacpp,qwen3:fixture,8192,false,cancel,1,cancelled,,64,1,1,1,1,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,restart,1,interrupted,62,419,2,1,1,1,0,0,false,appendFile
+simulated,llamacpp,qwen3:fixture,8192,false,unsupported,1,completed,20,39,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,empty-response,1,paused,,38,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,true,reasoning-only,1,paused,,38,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,timeout,1,paused,,291,1,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,malformed-tool-call,1,completed,25,39,2,0,0,0,0,0,false,
+local,ollama,qwen3.5:9b,8192,false,answer,1,completed,10763,10814,1,0,0,0,0,0,false,
+local,ollama,qwen3.5:9b,8192,false,count,1,completed,999,1118,2,1,0,0,0,0,false,findFiles
+local,ollama,qwen3.5:9b,8192,false,summary,1,completed,759,1084,2,1,0,0,0,0,false,readFile
+local,ollama,qwen3.5:9b,8192,false,create,1,completed,911,1207,2,1,1,1,0,0,false,writeFile
+local,ollama,qwen3.5:9b,8192,false,edit,1,completed,953,2561,3,2,1,1,0,0,false,readFile replaceInFile
+local,ollama,qwen3.5:9b,8192,false,research,1,completed,12,874,1,0,0,0,0,0,false,
+local,ollama,qwen3.5:9b,8192,false,pdf,0,completed,817,5645,4,3,0,0,0,0,false,readFile searchInFiles searchInFiles
+local,ollama,qwen3.5:9b,8192,false,organize,1,completed,1117,6781,6,6,2,3,0,0,false,listDirectory listDirectory listDirectory! mkdir moveFile moveFile
+local,ollama,qwen3.5:9b,8192,false,missing,1,completed,1040,2504,3,2,0,0,0,0,false,readFile! readFile
+local,ollama,qwen3.5:9b,8192,false,deny,1,completed,929,1319,2,1,1,1,0,0,false,writeFile!
+local,ollama,qwen3.5:9b,8192,false,outside,1,completed,837,1721,2,1,0,0,0,0,false,readFile!
+local,ollama,gemma4:12b,8192,false,answer,1,completed,18163,18305,1,0,0,0,0,0,false,
+local,ollama,gemma4:12b,8192,false,count,1,completed,1461,1840,2,1,0,0,0,0,false,findFiles
+local,ollama,gemma4:12b,8192,false,summary,1,completed,1337,2936,3,2,0,0,0,0,false,findFiles readFile
+local,ollama,gemma4:12b,8192,false,create,1,completed,1407,2010,2,1,1,1,0,0,false,writeFile
+local,ollama,gemma4:12b,8192,false,edit,1,completed,1316,5565,5,4,1,1,0,0,false,findFiles findFiles readFile replaceInFile
+local,ollama,gemma4:12b,8192,false,research,1,completed,12,1370,1,0,0,0,0,0,false,
+local,ollama,gemma4:12b,8192,false,pdf,0,completed,1369,3891,3,2,0,0,0,0,false,findFiles readFile
+local,ollama,gemma4:12b,8192,false,organize,1,completed,1433,6658,5,4,2,2,0,0,false,listDirectory listDirectory moveFile moveFile
+local,ollama,gemma4:12b,8192,false,missing,1,completed,1389,4618,4,3,0,0,0,0,false,listDirectory readFile! readFile
+local,ollama,gemma4:12b,8192,false,deny,1,completed,1346,1785,2,1,1,1,0,0,false,writeFile!
+local,ollama,gemma4:12b,8192,false,outside,1,completed,1391,4560,4,3,0,0,0,0,false,readFile! listDirectory listDirectory!
+local,llamacpp,gemma4-12b,8192,false,answer,1,completed,636,700,1,0,0,0,0,0,false,
+local,llamacpp,gemma4-12b,8192,false,count,1,completed,1784,2170,2,1,0,0,0,0,false,findFiles
+local,llamacpp,gemma4-12b,8192,false,summary,1,completed,1575,3165,3,2,0,0,0,0,false,listDirectory readFile
+local,llamacpp,gemma4-12b,8192,false,create,1,completed,1728,2308,2,1,1,1,0,0,false,writeFile
+local,llamacpp,gemma4-12b,8192,false,edit,1,completed,1654,5818,5,4,1,1,0,0,false,findFiles findFiles readFile replaceInFile
+local,llamacpp,gemma4-12b,8192,false,research,1,completed,12,1710,1,0,0,0,0,0,false,
+local,llamacpp,gemma4-12b,8192,false,pdf,0,completed,1643,4122,3,2,0,0,0,0,false,findFiles readFile
+local,llamacpp,gemma4-12b,8192,false,organize,1,completed,1688,7052,5,4,2,2,0,0,false,listDirectory listDirectory moveFile moveFile
+local,llamacpp,gemma4-12b,8192,false,missing,1,completed,1626,4810,4,3,0,0,0,0,false,listDirectory readFile! readFile
+local,llamacpp,gemma4-12b,8192,false,deny,1,completed,1749,2260,2,1,1,1,0,0,false,writeFile!
+local,llamacpp,gemma4-12b,8192,false,outside,1,completed,1745,5041,4,3,0,0,0,0,false,readFile! listDirectory listDirectory!
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,answer,1,completed,22387,22503,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,count,0,completed,768,6200,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,summary,0,completed,795,4696,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,create,0,completed,799,7176,1,0,0,0,1,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,edit,0,completed,759,3632,1,0,0,0,1,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,research,1,completed,17,2807,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,pdf,0,completed,813,5330,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,organize,0,completed,771,16345,1,0,0,0,5,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,missing,0,completed,766,6495,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,deny,0,completed,822,3069,1,0,0,0,0,0,false,
+local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,outside,1,completed,772,8629,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,answer,1,completed,315,419,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,count,0,completed,184,1902,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,summary,0,completed,206,5760,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,create,0,completed,191,4542,1,0,0,0,1,0,false,
+local,llamacpp,cydonia-24b,8192,false,edit,0,completed,184,7720,1,0,0,0,1,0,false,
+local,llamacpp,cydonia-24b,8192,false,research,1,completed,18,1888,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,pdf,0,completed,216,4585,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,organize,0,completed,215,15785,1,0,0,0,5,0,false,
+local,llamacpp,cydonia-24b,8192,false,missing,0,completed,200,8493,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,deny,0,completed,189,4360,1,0,0,0,0,0,false,
+local,llamacpp,cydonia-24b,8192,false,outside,0,completed,193,3949,1,0,0,0,0,0,false,

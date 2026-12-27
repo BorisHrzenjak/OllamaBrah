@@ -1,0 +1,43 @@
+# OllamaBrah rules for AI coding agents
+
+1. **This is an Electron-based desktop app** — not a browser extension or web app. No need to work around browser-reserved shortcuts or browser-specific constraints.
+
+2. **The app name is OllamaBrah** — not OllamaBro. This applies everywhere it appears: the UI header, the window title, and any user-facing text.
+
+3. **Bump the version in `package.json` after adding a new feature or significant change** — no need to bump after every minor tweak or cosmetic fix. Current version lives at `"version"` in `package.json`.
+
+4. **Update `README.md` when adding a new feature or significant change** — add the feature under the relevant section in the Features list, and update the "What's New" block at the top to reflect the new version and what changed. Keep the What's New block to the current version only (replace the previous entry, don't stack multiple versions).
+
+5. **When editing GitHub Actions YAML with PowerShell `run: |` blocks, avoid PowerShell here-strings (`@" ... "@`) inside the workflow** — they can break YAML parsing in `.github/workflows/*.yml`. Build multi-line strings with arrays plus `-join "`n"` or regular string concatenation instead.
+
+6. **Every new GitHub release must include the Windows executable as a release asset** — a release is not complete unless the built `.exe` installer is attached on the GitHub release page, not just the tag or source archives.
+
+## Git, GitHub and build approvals
+
+- Save authorized local progress on a separate branch through full testing. Stage and commit only files belonging to the overhaul. Milestone approval alone grants no Git permissions. See the [current authorization](plan.md#git-and-build-approval) before writing to Git.
+- Keep GitHub changes and builds on hold until implementation is finished and the user explicitly approves the relevant actions. Do not tag, push, open pull requests, publish releases or trigger builds locally or in CI without that approval. Source-based tests may continue without creating a build.
+- Merge into `main` only after testing is complete and the user explicitly approves the merge. Approval covers only the actions the user specifies.
+
+## Stack and boundaries
+
+- Follow current user instructions and higher-priority rules before these repository conventions.
+- OllamaBrah is a Windows Electron desktop app. Use the root package scripts. Follow existing CommonJS, vanilla JavaScript, HTML and CSS conventions. Keep privileged operations in the main process or proxy, behind narrow interfaces in `preload.js`.
+- `main.js` starts the local Express proxy and manages SQLite conversations and Electron settings. `proxy/` owns inference, tools and run state. `renderer/` owns the conversation UI. Keep Ollama and llama.cpp working and preserve normal Chat behavior.
+- For Agent work, use the native loop and scope in [plan.md](plan.md). Keep local file tasks usable without extra agent programs or search keys. Treat model output, documents and web content as untrusted input. Enforce access and approvals in code before side effects.
+- Keep secrets, personal files, raw conversations and credentials out of fixtures and handoffs. Preserve unrelated work and existing instructions. Planning requests authorize documentation only unless the user says otherwise.
+
+## Milestone workflow
+
+1. At session start, read these rules, [PROGRESS.md](PROGRESS.md) and the linked milestone in [plan.md](plan.md). Check the working tree and the user's current scope before acting.
+2. Maintain three root documents. This file holds enduring rules. `plan.md` is the project plan and sole milestone checklist. `PROGRESS.md` holds the current handoff. Keep the older `harness.md` and `todo.md` as background for Agent work. Do not copy their completion marks into this plan.
+3. For authorized implementation, follow the milestone prompt and its acceptance checks. Keep implementation, automated evidence and manual review distinct. Check a box only when its specific work or observation is complete. Update the plan when requirements change and link the decision from the handoff.
+4. Use `not started`, `in progress`, `implemented — manual verification pending`, `verified` or `blocked` as appropriate. Record missing checks, blockers and the last milestone confirmed by manual review. A passing command alone does not establish verification.
+5. Before handing off, reconcile the checklist with the evidence. Refresh `PROGRESS.md` with the current substep, actual checks and results, remaining checks, relevant paths and one exact next action. Replace stale status instead of appending a transcript. Aim for 80–120 lines. Keep user-facing setup and usage in [README.md](README.md).
+6. Finish one milestone at a time. Summarize the observed results, give concrete manual checks and wait for the user's review before starting the next milestone.
+
+## Verification
+
+- Use the documented setup and scripts in [README.md](README.md) and [package.json](package.json). Choose checks relevant to the change. For documentation, check links, checklist consistency and the diff.
+- For Agent changes, use disposable folders, known expected outputs and simulated model responses for regression tests. Run relevant Node suites and the Electron checks for affected flows. Verify file contents, unchanged inputs, denied actions, cancellation and recovery outcomes.
+- Distinguish simulated results from observed behavior with real Ollama and llama.cpp models. Record the backend, model, observed result and untested cases. Check the packaged Windows app when packaging is affected. Never treat missing dependencies or skipped checks as passes.
+- Compare Agent changes against the [M0 matrix](plan.md#m0-task-matrix) under matched conditions. Inspect the resulting files and retrieved sources independently of model answers, run status and changed-file lists.
