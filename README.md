@@ -1,6 +1,7 @@
 # OllamaBrah
 
 ![OllamaBrah](assets/banner.png)
+https://youtu.be/K1d6rs0kUFw
 
 A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](https://github.com/ggerganov/llama.cpp) models. Built with Electron.
 
