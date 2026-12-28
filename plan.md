@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1, M2, M3 and M4 approval. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
+The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1 through M4 approval and the M5 source migration review. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
 
 ## Reuse and responsibilities
 
@@ -314,7 +314,8 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 #### M5 migration review
 
 - [Source migration test](test/migration.test.js) seeded synthetic legacy data and ran a copy through native, legacy and native again with simulated inference. Settings, SQLite, conversation history, saved runs, Chat and new tasks survived. The original profile stayed byte-identical. An interrupted append ran only once, obsolete prompts stayed inactive and explicit legacy continuation dropped stale permissions.
-- Only a live interaction may request approval. Ignore the old startup auto-resume switch. Preserve historical runs and keep the existing default while the comparison and user review remain open.
+- The user confirmed that all three windows opened and all checks passed with the guided source test in `0efe0f1`. This confirms the manual source migration and rollback review. M5 as a whole remains in progress.
+- Only a live interaction may request approval. Ignore the old startup auto-resume switch. Preserve historical runs and keep the existing default while the matched comparison remains open.
 - Close OllamaBrah and run `npm run test:migration -- --review`. Only setup runs hidden. Confirm that the native, rollback and return windows appear in sequence and follow the [guided check](README.md) before considering switchover. Source testing does not verify an installer, live web access or real backend use in the packaged app.
 - Use the test-only **Next** and **Finish review** buttons. They invoke normal window close. The launcher switches to the previous Agent and back automatically. Preserve the approved write throughout. The test checks both files before each visible phase passes and compares the entire workspace and original profile after each close. Exercise file Undo separately in the M2 tests.
 

@@ -7,14 +7,14 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 - **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
 - **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
-- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration). M5 in progress. M5.1, M5.2, M5.3a and M5.4a implemented — manual verification pending. M5.3b awaits validation.
+- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. M5.1, M5.2, M5.3a and M5.4a implemented. User confirmed source migration and rollback. M5.3b in progress.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.26.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-With OllamaBrah closed, have the user rerun `npm run test:migration -- --review`. Keep the terminal open. Choose **Allow once** for result.txt, then use the blue buttons **Next**, **Next**, **Finish review** in the three windows.
+Resolve the Cydonia comparison gap before changing the default for new Agent runs.
 
 ## M5 migration
 
@@ -24,11 +24,9 @@ With OllamaBrah closed, have the user rerun `npm run test:migration -- --review`
 - [Startup](proxy/llm.js) no longer honors `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1`. An interrupted append stayed idle and `log.txt` remained `start!`. Only explicit continuation requested inference.
 - [Event replay](proxy/agent-run-manager.js) marked expired plan and permission requests resolved. Legacy continuation used legacy tools without stale session or YOLO grants.
 - First review required restoring a hidden candidate window. Verified ORBIT and start! in that run. The [Electron harness](test/electron-chat.test.js) now checks visibility before asking for input (`2a0861f`).
-- The user confirmed using Undo or Undo last after candidate PASS because the instructions were unclear. Removing the required output stopped the test before rollback. Manual rollback and return remain pending.
+- The user completed `npm run test:migration -- --review` on `0efe0f1` and confirmed all three windows opened correctly and everything passed. This covers source Electron with simulated inference.
 - The [migration harness](test/migration.test.js) now displays a test-only step and blue button after each successful phase. These buttons use the app's title-bar Close handler. Each phase checks both files, then the parent compares the workspace and original profile after every close.
 - Node 24.15.0 ran `node --check test/migration.test.js`, `node --check test/electron-chat.test.js`, `npm run test:migration` and `npm run test:electron -- --files` successfully. Automated Electron checked button positions and activated each new control. Both restarts, final byte checks and separate Undo, denial and conflict tests passed. No production app or version change.
-- Check “Written once.”, “rollback agent reply” and “return agent reply” with history intact. The test verifies both files automatically. Optional inspection must happen before Finish review removes the disposable data.
-- Expect `PASS original profile byte-identical, only the approved output added`. This tests switching implementations in source, not downgrading an installed app.
 
 ## M4 manual review
 
@@ -103,6 +101,6 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 
 - Cydonia lost one research case per backend without automatic search. No actual calls despite Ollama advertising tools. llama.cpp /props reported no tool support.
 - Qwen llama.cpp unavailable. Loader expected four rope dimension sections and found three. No download or model change.
-- Keep legacy as the default pending review. Ordinary Cydonia remains below M0 on both backends. No inferred calls from prose, automatic research or model-specific routing.
+- Keep legacy as the default pending comparison. Ordinary Cydonia remains below M0 on both backends. No inferred calls from prose, automatic research or model-specific routing.
 - M5.3b remains open. Preserve old records, rollback and Chat helpers through validation. Rerun tests and refresh user docs after switchover.
 - Manual Windows checks remain for clean install, offline files, both real backends, optional web, missing runtimes, interruption and shutdown. M5.4b packaging awaits explicit build approval after implementation. No release requested.
