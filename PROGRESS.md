@@ -5,30 +5,22 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Current position
 
-- **Completed milestones** — M0 baseline (`2acc229`) and [M1 minimal native loop](plan.md#m1--minimal-native-loop) (`33b2c59`) are verified.
-- **Last manually verified** — [M2 — Files, documents and research](plan.md#m2--files-documents-and-research) (`cbf23ac`, approval `5993cda`).
-- **Current milestone** — [M3 — Conversation experience](plan.md#m3--conversation-experience) (`6b164f7` plus M3.4 disconnect fix). Implemented — manual verification pending.
-- **Delivery A** — ready for the guided Electron check. **Delivery B** — not started. Wait for explicit M3 review before M4.
-- **Scope** — the user authorized M3 after approving M2. M4 and M5 remain open.
+- **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`) and M3 conversation experience (`6b164f7` and `b3b149b`).
+- **Last manually verified** — [M3](plan.md#m3--conversation-experience). Delivery A approved.
+- **Current milestone** — [M4 — General PC assistant](plan.md#m4--general-pc-assistant). M4.1 in progress. The user authorized delivery B. M5 remains open.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.24.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Obtain the user's result from `npm run test:electron -- --review-files` for the post-fix conflict check before the [M3 review](#m3-manual-review).
+Inspect the existing desktop and tool permission paths for M4.1 and add session-scoped capability controls.
 
 ## M3 manual review
 
-Close OllamaBrah first. Use the root command above with port 3456 free. Follow terminal prompts in the temporary profile.
-
-1. Choose Allow once for the single report preview. After reload, check one collapsed summary and one `report.txt`.
-2. Click Open and Show in folder. Confirm `Orion | Ada | 14 May | pending`. Keep the report, then click the next-check button.
-3. Deny the edit. Expect a missing-file reply, then press Stop for the waiting task. Check `stage=pending` in status.txt.
-4. After automatic reload, choose Continue on the interrupted task. Check Earlier chat shows Original answer.
-5. Under Agent Runs select “Read notes.md and status…” and check the original chat with one report. Close to remove samples.
-
-This is a guided simulation with real desktop file buttons. No M3 user confirmation yet.
+The user approved `npm run test:electron -- --review-conversation` with a simulated model. Open, Show in folder, denial, Stop, reload, Continue and Earlier chat worked.
+They verified `Orion | Ada | 14 May | pending` and exactly one report and answer on return. The guided test also confirmed no repeated write.
+The truncated task labels made the report hard to identify. The report was the bottom “Read notes.md a…” entry.
 
 ## M2 manual review
 
@@ -36,7 +28,7 @@ The user approved the guided Electron flow (`npm run test:electron -- --review-f
 During M3 the user repeated this check. The append succeeded once, then the simulated Ollama follow-up failed with `fetch failed` before conflict testing.
 Closing idle connections during the follow-up reproduced the exact assertion with ECONNRESET. The original log lacks the socket code.
 The [Ollama client](proxy/llm.js) identifies local disconnects before headers. The loop retains results and counts one reconnect against its budget.
-Post-fix forced disconnect and delayed approval Electron runs passed. One append, one approval, and Undo preserved `Later edit`. User retest pending.
+Post-fix forced disconnect and delayed approval Electron runs passed. The user repeated `--review-files` and confirmed conflict detection and `Later edit` in log.txt. All four saved runs completed.
 
 ## Manual review evidence
 
@@ -90,7 +82,7 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 - Verified report bytes and unchanged inputs. Denial, failed read, Stop, explicit recovery and switching from an old chat passed.
 - Shell calls were intercepted. Invalid IDs, missing events, script opening, revoked grants and stale Undo were rejected.
 - Model switching worked. Simulated microphone denial exposed a stuck loading label. Fixed the reset and confirmed it on rerun.
-- Real file associations, Explorer and visual approval remain user checks. No microphone recording or real audio playback.
+- The user reported that Open and Show in folder worked in the guided test. No microphone recording or real audio playback.
 - Inspected synthetic Electron captures for approval and result layout. No live model reruns for M3. See earlier measurements below.
 - Local links, checklist counts, version agreement, `node --check` on changed scripts and `git diff --cached --check` passed.
 
@@ -116,4 +108,4 @@ Cydonia issued no tool calls. Removing automatic search reduced scores from 3/9 
 - Cydonia was not rerun for M2. M0 reported no tool support in its llama.cpp template. Retain the M5 migration criterion.
 - Qwen on llama.cpp remains unmatched. M0's loader expected four `qwen35.rope.dimension_sections` entries and found three.
 - Live web services, actual Windows recycling, forced live crashes, cloud models, installation and migration remain untested.
-- No technical blocker. M3 manual review is outstanding.
+- No technical blocker for M4.

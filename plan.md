@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1 and M2 approval. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
+The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1, M2 and M3 approval. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
 
 ## Reuse and responsibilities
 
@@ -220,14 +220,14 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 - [x] One reviewed action produces one approval prompt. Reconnecting neither repeats an action nor duplicates a final answer. Follow-ups retain the correct conversation and artifacts.
 - [x] Normal Chat, model selection, attachments and voice controls remain usable. Diagnostic events do not bury the answer.
-- [ ] Manual review in Electron covers a complete A task, a denied change, a multi-file report, opening the result, Stop, reload and a legacy conversation. Record A's readiness separately from B.
+- [x] Manual review in Electron covers a complete A task, a denied change, a multi-file report, opening the result, Stop, reload and a legacy conversation. Record A's readiness separately from B.
 
 #### Repeating the M3 checks
 
 - Run `npm run test:native` to simulate a disconnect after an approved append. Assert one approval, one append and one reconnect. Run `npm run test:electron -- --files` to check the later-edit conflict and missing provider. See the [guided regression](PROGRESS.md#m2-manual-review).
 - Close OllamaBrah. Run `npm run test:electron` for Chat and legacy recovery. Run `npm run test:electron -- --conversation` for [native conversation checks](test/electron-chat.test.js) including reload during approval and after a write. The automated test intercepts Windows file actions and simulates microphone denial. It uses a simulated Ollama backend.
 - For [M3 manual review](PROGRESS.md#m3-manual-review), run `npm run test:electron -- --review-conversation`. The real Open and Show in folder actions need user clicks. Confirm the single report, original inputs, denial, Stop, explicit continuation, old chat and return to the original task before closing the window.
-- Delivery A is implemented with manual verification pending. Delivery B starts at M4 after review. Keep the existing Agent as default through evaluation.
+- The user approved delivery A after confirming the original conversation had one report and one answer. Delivery B is authorized for M4. Keep the existing Agent as default through evaluation.
 
 ### M4 — General PC assistant
 
