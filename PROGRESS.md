@@ -5,27 +5,20 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Current position
 
-- **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`) and M3 conversation experience (`6b164f7` and `b3b149b`).
-- **Last manually verified** — [M3](plan.md#m3--conversation-experience). Delivery A approved.
-- **Current milestone** — [M4 — General PC assistant](plan.md#m4--general-pc-assistant). M4.1–M4.4 implemented — manual verification pending. M5 not started.
+- **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`) M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
+- **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
+- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration). M5.1 in progress.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.25.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Wait for the user's result from `npm run test:desktop-ui -- --review` before marking M4 verified or starting M5.
+Repeat the [M0 matrix](plan.md#m0-task-matrix) on both simulated adapters and available matching local models.
 
-## M4 manual review pending
+## M4 manual review
 
-Close OllamaBrah, run the command above from the project root and follow the terminal prompts.
-The test uses simulated Ollama `qwen3:qa`, a disposable workspace and real Windows PowerShell.
-1. In PC tools enable only **Allow command and script requests**, then Done.
-2. Check the preview and allow FIRST once. Deny the command for `denied.txt`.
-3. Allow the child-process script. Wait for the terminal to report both processes running, then press Stop.
-4. Allow SECOND. The test deliberately exits mid-script and restarts Electron. Choose Continue once.
-5. Check the terminal reports cleanup and no duplicate execution. Before closing, check `once.txt` contains only FIRST and SECOND on separate lines, with no `denied.txt`.
-6. Close the window to remove the test profile. Report the observations or the failing step. Each approval expires after five minutes.
+The user approved `npm run test:desktop-ui -- --review` with simulated Ollama and real PowerShell. Stop and restart recovery worked. They confirmed `once.txt` contained FIRST and SECOND and no `denied.txt` was created.
 
 ## M4 implementation and evidence
 
@@ -115,4 +108,4 @@ Cydonia issued no tool calls. Removing automatic search reduced scores from 3/9 
 - Cydonia was not rerun for M2. M0 reported no tool support in its llama.cpp template. Retain the M5 migration criterion.
 - Qwen on llama.cpp remains unmatched. M0's loader expected four `qwen35.rope.dimension_sections` entries and found three.
 - Live web services, actual Windows recycling, real clipboard changes and app launches, cloud models, installation, package and migration remain untested.
-- No technical blocker for M4.
+- Keep the existing runner through candidate validation. No build approval.

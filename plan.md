@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1, M2 and M3 approval. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
+The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1, M2, M3 and M4 approval. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
 
 ## Reuse and responsibilities
 
@@ -254,7 +254,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 - [x] A works with execution disabled. Read-only mode blocks commands. Trusted file access cannot grant command execution. A denied command causes no side effects.
 - [x] Demonstrate a novel task such as the video report without adding a task-specific workflow. A missing utility leads to a safe alternative or an accurate explanation.
-- [ ] Manual review on Windows checks an approved script, rejection, cancellation of a long-running process with a child, cleanup and absence of duplicate execution after restart.
+- [x] Manual review on Windows checks an approved script, rejection, cancellation of a long-running process with a child, cleanup and absence of duplicate execution after restart.
 
 #### M4 verification and limits
 
@@ -263,7 +263,8 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - Code has the user's Windows access. The extra installation prompt covers declared installations and recognizable installer commands. Arbitrary code can disguise its effects. Review the full request, deny unexpected changes and do not assume Undo, Web settings or folder grants constrain code.
 - [Windows tests](test/native-desktop.test.js) check permissions, runtime failures, the worker and child PIDs, startup cleanup and optional generated clip measurements. [Adapter tests](test/native-agent.test.js) verify a missing utility followed by approved PowerShell and a separately reviewed report. Both native simulations passed 19/19 with execution disabled.
 - For the M0 script case, local Ollama `gemma4:12b` produced a correct 2.5 s and 1.2 s report. The `qwen3.5:9b` proposal attempted a write inside a requested read-only script. The test reviewer denied it and verified unchanged inputs. [Handoff](PROGRESS.md) distinguishes live and simulated results.
-- Close OllamaBrah and run `npm run test:desktop-ui -- --review` on Windows for the remaining check. The [guided test](test/desktop-electron.js) uses a simulated model and restarts the disposable Electron process during execution. Check `once.txt` and absence of `denied.txt` before closing.
+- Close OllamaBrah and run `npm run test:desktop-ui -- --review` on Windows to repeat the check. The [guided test](test/desktop-electron.js) uses a simulated model and restarts the disposable Electron process during execution. Check `once.txt` and absence of `denied.txt` before closing.
+- The user approved M4 after confirming Stop, restart recovery, a single FIRST and SECOND in `once.txt` and no `denied.txt`. M5 is authorized. Packaging remains subject to [build approval](#git-and-build-approval).
 
 ### M5 — Verification and migration
 
