@@ -50,3 +50,4 @@
 - Distinguish simulated results from observed behavior with real Ollama and llama.cpp models. Record the backend, model, observed result and untested cases. Check the packaged Windows app when packaging is affected. Never treat missing dependencies or skipped checks as passes.
 - Compare Agent changes against the [M0 matrix](plan.md#m0-task-matrix) under matched conditions. Inspect the resulting files and retrieved sources independently of model answers, run status and changed-file lists.
 - For execution changes on Windows, check both worker and descendant exit, temporary file cleanup and recovery without replay. Use synthetic data and intercept app launches, clipboard access and installation dialogs in automated UI tests.
+- For guided Electron tests on Windows, launch interactive phases without `windowsHide` and check window visibility before requesting input. A headless test pass cannot confirm that a reviewer can see the window.

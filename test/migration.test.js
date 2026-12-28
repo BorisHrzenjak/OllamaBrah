@@ -25,7 +25,8 @@ if (require.main === module) {
         const args = [path.join(__dirname, 'electron-chat.test.js'), '--migration'];
         if (review) args.push('--review');
         const processResult = spawnSync(require('electron'), args, {
-            windowsHide: true, stdio: 'inherit', env: { ...process.env, TEST_UPGRADE: root, TEST_PHASE: name },
+            windowsHide: !review || name === 'seed',
+            stdio: 'inherit', env: { ...process.env, TEST_UPGRADE: root, TEST_PHASE: name },
         });
         assert.equal(processResult.status, 0, name + ' failed');
         assert(fs.existsSync(path.join(root, name + '.ok')), name + ' did not finish');

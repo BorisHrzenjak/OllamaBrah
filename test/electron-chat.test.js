@@ -132,10 +132,16 @@ const backend = http.createServer(async (req, res) => {
     json({ message: { role: 'assistant', content: '✓' }, done: true, prompt_eval_count: 21, eval_count: 4 });
 });
 
-async function exercise(wc) {
+async function exercise(win) {
+    const wc = win.webContents;
     const js = code => wc.executeJavaScript(code);
     if (migration) {
         console.log('Checking migration', process.env.TEST_PHASE);
+        if (migration.review) {
+            win.show();
+            win.focus();
+            await until(() => win.isVisible(), 'visible migration review window');
+        }
         await js("window.alert = text => console.error('Uncaught dialog ' + text); void 0");
     }
     const el = id => 'document.getElementById(' + JSON.stringify(id) + ')';
@@ -584,7 +590,7 @@ app.once('browser-window-created', (_, win) => {
     wc.on('console-message', (_, level, message) => {
         if (level >= 3 && message.startsWith('Uncaught')) fail(new Error(message));
     });
-    wc.once('did-finish-load', () => exercise(wc).then(() => {
+    wc.once('did-finish-load', () => exercise(win).then(() => {
         if (migration?.review) return;
         if (desktop && !restart) return; // The first process exits mid-script.
         if (review && desktop) return console.log('Check once.txt and the final answer, then close OllamaBrah.');

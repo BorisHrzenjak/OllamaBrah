@@ -14,7 +14,7 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Next action
 
-With OllamaBrah closed, have the user run `npm run test:migration -- --review` from the project root and report the three windows and final terminal result.
+With OllamaBrah closed, have the user rerun `npm run test:migration -- --review` from the project root and confirm all three windows appear and the final terminal check passes.
 
 ## M5 migration
 
@@ -23,8 +23,11 @@ With OllamaBrah closed, have the user run `npm run test:migration -- --review` f
 - `npm run test:migration` passed native → legacy → native. The original profile stayed byte-identical. Only `result.txt` was added. One change and one answer persisted.
 - [Startup](proxy/llm.js) no longer honors `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1`. An interrupted append stayed idle and `log.txt` remained `start!`. Only explicit continuation requested inference.
 - [Event replay](proxy/agent-run-manager.js) marked expired plan and permission requests resolved. Legacy continuation used legacy tools without stale session or YOLO grants.
-- An early run timed out during the return phase. Added history readiness checks and dialog reporting. Fixed a nonserializable test callback. Repeated passes including full regression.
-- Guided run pending. Wait for PASS before each close. Candidate should show earlier messages, request Allow once for `result.txt` containing `ORBIT` and reply “Written once.”
+- First guided review reached a pending permission with the candidate window hidden. Confirmed Windows reported the test window hidden and restored it without answering the prompt.
+- The [launcher](test/migration.test.js) now hides only setup and automated runs. The [Electron harness](test/electron-chat.test.js) shows and focuses each review window and checks visibility before interaction. This test-only fix leaves 1.26.0 unchanged.
+- `npm test` passed under Node 20.20.2. Both harnesses passed `node --check`. An inline Node mock checked launch options and visibility before interaction for all four phases in automated and guided modes.
+- The restored candidate produced its PASS marker. Independently read `ORBIT` from `result.txt` and `start!` from `log.txt`. The process ended before rollback completed for an unknown reason. Its disposable profile remained in Temp.
+- After the fix, `npm run test:migration` passed all four automated phases and final byte checks. Fresh guided review remains pending. Wait for PASS and close only the app window at each step, leaving the terminal running.
 - Check “rollback agent reply” then “return agent reply” with history intact. Inspect `result.txt` and `log.txt` before the final close removes the disposable data.
 - Expect `PASS original profile byte-identical, only the approved output added`. This tests switching implementations in source, not downgrading an installed app.
 

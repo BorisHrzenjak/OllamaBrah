@@ -315,7 +315,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 - [Source migration test](test/migration.test.js) seeded synthetic legacy data and ran a copy through native, legacy and native again with simulated inference. Settings, SQLite, conversation history, saved runs, Chat and new tasks survived. The original profile stayed byte-identical. An interrupted append ran only once, obsolete prompts stayed inactive and explicit legacy continuation dropped stale permissions.
 - Only a live interaction may request approval. Ignore the old startup auto-resume switch. Preserve historical runs and keep the existing default while the comparison and user review remain open.
-- Close OllamaBrah and run `npm run test:migration -- --review`. Follow the [guided check](README.md) before considering switchover. Source testing does not verify an installer, live web access or real backend use in the packaged app.
+- Close OllamaBrah and run `npm run test:migration -- --review`. Only setup runs hidden. Confirm that the native, rollback and return windows appear in sequence and follow the [guided check](README.md) before considering switchover. Source testing does not verify an installer, live web access or real backend use in the packaged app.
 
 ## Later
 
