@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1 approval. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
+The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1 and M2 approval. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
 
 ## Reuse and responsibilities
 
@@ -196,7 +196,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] A synthetic invoice task produces the expected CSV and identifies unreadable documents. A research task saves a report whose citations resolve to the retrieved sources.
 - [x] Local file tasks work offline without search keys. Disabled web, memory and skill tools cannot be invoked. A malicious instruction embedded in a document grants no new access.
 - [x] Tests cover denied changes, sibling paths, traversal, junctions, new destinations and read-only grants. Undo restores supported operations and leaves subsequent edits intact.
-- [ ] Manual review checks a mixed batch preview, a rejected edit, successful undo, a conflict and a missing provider.
+- [x] Manual review checks a mixed batch preview, a rejected edit, successful undo, a conflict and a missing provider. The user approved M2 and specifically confirmed undo and conflict detection.
 
 #### Repeating the M2 checks
 

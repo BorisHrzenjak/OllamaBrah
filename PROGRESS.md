@@ -6,37 +6,26 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 ## Current position
 
 - **Completed milestones** — M0 baseline (`2acc229`) and [M1 minimal native loop](plan.md#m1--minimal-native-loop) (`33b2c59`) are verified.
-- **Last manually verified** — M1. The user approved all five checks, including Stop.
-- **Current milestone** — [M2 — Files, documents and research](plan.md#m2--files-documents-and-research).
-- **Substep** — M2.1–M2.4 complete. The last M2 acceptance check is open.
-- **Status** — implemented — manual verification pending. M3–M5 not started.
-- **Scope** — the user resumed after M1 approval (`63813ed`). Wait for M2 review before M3.
+- **Last manually verified** — [M2 — Files, documents and research](plan.md#m2--files-documents-and-research) (`cbf23ac`). All checks verified.
+- **Current milestone** — [M3 — Conversation experience](plan.md#m3--conversation-experience). M3.1 in progress.
+- **Scope** — the user authorized M3 after approving M2. M4 and M5 remain open.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.23.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Wait for the user's M2 manual review results and record their decision in the plan and handoff.
+Inspect the existing conversation controls, run history, replay and approval handling in [renderer/chat.js](renderer/chat.js) for M3.1.
 
 ## M2 manual review
 
-1. Close OllamaBrah to free port 3456. Run `npm run test:electron -- --review-files` at the project root.
-2. The [guided Electron test](test/electron-chat.test.js) uses a disposable profile, local simulated replies and no provider keys.
-3. Review the one batch preview for creating archive, copying notes.md and moving inbox/a.txt. Choose **Allow once**.
-4. Choose **Deny** for the proposed edit to status.txt. Confirm it still contains pending.
-5. Click **Undo last** in the workspace bar and confirm **Undo**. Dismiss the results. Expect archive removed and inbox/a.txt restored.
-6. Choose **Allow once** for the log.txt append. The test simulates a later edit to that file.
-7. Click **Undo last** and confirm **Undo** again. Expect a conflict. Dismiss the results.
-8. The last prompt should report that search lacks a Tavily or Exa key. No network approval should appear.
-9. Before closing, check the printed workspace. Expect log.txt to contain exactly `Later edit` and all other original inputs unchanged.
-10. Report any mismatch or confusing activity. Closing the window removes the samples.
+The user approved the guided Electron flow (`npm run test:electron -- --review-files`) and specifically confirmed undo and conflict detection.
 
 ## Manual review evidence
 
 - M0 — the user confirmed `ORBIT` in `result.txt`, no `denied.txt` and unchanged original files.
 - M1 — the user approved the guided direct answer, notes summary, creation and denial. Stop displayed “agent run canceled”.
-- M2 — automated checks only. The user has yet to confirm the visible batch, denial, undo, conflict and missing provider.
+- M2 — the mixed batch, denial, successful undo, later-edit conflict and missing provider worked as expected.
 
 ## Implementation
 
@@ -112,4 +101,4 @@ Cydonia issued no tool calls. Removing automatic search reduced scores from 3/9 
 - Cydonia was not rerun for M2. M0 reported no tool support in its llama.cpp template. Retain the M5 migration criterion.
 - Qwen on llama.cpp remains unmatched. M0's loader expected four `qwen35.rope.dimension_sections` entries and found three.
 - Live web services, actual Windows recycling, forced live crashes, cloud models, installation and migration remain untested.
-- M2 awaits manual verification. No other blocker.
+- No known blocker for M3.
