@@ -5,30 +5,25 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Current position
 
-- **Current milestone** — [M1 — Minimal native loop](plan.md#m1--minimal-native-loop).
-- **Substep** — M1.4 complete. Manual acceptance remains open.
-- **Status** — implemented — manual verification pending. M2–M5 not started.
-- **Completed and last manually verified** — M0, saved in local commit `2acc229`.
-- The user approved M0 after seeing `result.txt` contain ORBIT, no `denied.txt` and unchanged original files.
-- **Authorization** — one milestone at a time. Wait for the user's M1 review before starting M2.
+- **Completed milestones** — M0 baseline (`2acc229`) and [M1 minimal native loop](plan.md#m1--minimal-native-loop) (`33b2c59`) are verified.
+- **Last manually verified** — M1. The user approved all five checks, including Stop.
+- **Next milestone** — [M2 — Files, documents and research](plan.md#m2--files-documents-and-research). M2.1 is not started.
+- **Session boundary** — the user deferred M2 to the next session. M2–M5 remain open.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.22.0 updates the [package](package.json), lockfile and [README](README.md). No new runtime dependency.
 
 ## Next action
 
-Wait for the user's results from `npm run test:electron -- --review-native` and record their M1 decision in the plan and handoff.
+When the user resumes work, begin M2.1 by comparing the [native registry](proxy/agent/tools.js) with the [existing file tools](proxy/tools.js) to identify reusable search, edit, file management and folder access checks.
 
-## Manual review pending
+## Manual review evidence
 
-1. Close OllamaBrah so port 3456 is free. Run the above command from the project root.
-2. The visible Electron test uses a disposable profile and a simulated local model. It sends each prompt automatically.
-3. Check the direct answer `42`, then the read of `notes.md` and summary that Ada owns Orion, due 14 May.
-4. Review the target and proposed contents. Choose **Allow once** for `result.txt`, then **Deny** for `denied.txt`.
-5. Expect a single decision per write and no plan, session or folder approval. Check that the denial is reported.
-6. Press **Stop** on the final waiting prompt. Confirm cancellation and that the composer is usable again.
-7. Before closing, check the workspace printed in the terminal. Expect five bytes spelling `ORBIT`, no denied file and unchanged inputs.
-8. Report misleading activity or missing steps. Closing the window removes the sample folder.
+- M0 — the user confirmed `ORBIT` in `result.txt`, no `denied.txt` and unchanged original files.
+- M1 — the user reported that the [guided Electron review](plan.md#repeating-the-m1-comparison) worked as expected and explicitly approved M1.
+- The review uses `npm run test:electron -- --review-native` with a simulated model and disposable workspace.
+- The checks covered the direct answer `42`, the `notes.md` summary, allowing `result.txt`, denying `denied.txt` and stopping the waiting request.
+- The user saw “agent run canceled” after pressing **Stop**. No M1 manual checks remain.
 
 ## Implementation
 
@@ -43,7 +38,7 @@ Wait for the user's results from `npm run test:electron -- --review-native` and 
 - Web or Deep enables approved outbound actions through [Tavily and Jina](proxy/search.js). Off and Auto disable both.
 - No automatic research, memory, skills, general execution or required planning. PDF extraction, moves and undo remain M2 work.
 
-## Automated checks
+## M1 automated checks
 
 Windows with Node 20.20.2 via `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts node-win-x64@20.20.2`.
 The default Node was 24.15.0. Used installed dependencies and Electron 28.3.3. No build or project install.
@@ -107,4 +102,4 @@ Elapsed totals include test decisions. Each CSV records first useful latency, co
 - Qwen on llama.cpp was unavailable in M0 because the loader expected four `qwen35.rope.dimension_sections` entries and found three. No matched M1 run.
 - Legacy PDF reads failed with research off even though the independent parser read the invoice. Retain the case for M2.
 - Real network providers, cloud models, forced live crashes, packaged Windows behavior and migration remain untested.
-- No implementation blocker. M1 awaits the user's manual acceptance.
+- No known blocker for M2.1. The approval update changed documentation only. Local links, checklist consistency and `git diff --cached --check` passed.

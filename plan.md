@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The user explicitly authorized saving local progress on `feature/native-desktop-agent` when approving M0 and starting M1. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
+The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1 approval. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
 
 ## Reuse and responsibilities
 
@@ -170,7 +170,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 - [x] Both adapters preserve the selected model and supported settings. No tool runs from an unfinished stream, a denied request or a replay.
 - [x] Compare the shared M0 tasks under matching conditions. Report success counts, time, call counts and approval counts. Investigate regressions before adding tools. Require no unauthorized changes.
-- [ ] Manual review confirms a direct answer, file read, approved creation, rejection and Stop in the prototype. Record real-backend gaps.
+- [x] Manual review confirms a direct answer, file read, approved creation, rejection and Stop in the prototype. The user approved M1 and reported “agent run canceled” after pressing Stop. [Real-backend gaps](PROGRESS.md#findings-and-gaps) remain documented.
 
 #### Repeating the M1 comparison
 
