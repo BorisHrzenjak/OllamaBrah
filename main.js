@@ -709,8 +709,32 @@ function registerIpcHandlers() {
         return result.canceled ? null : result.filePaths[0];
     });
 
-    ipcMain.handle('workspace:native', async (_event, action) => {
+    // Resolve only actual output events. Neither message text nor a path from
+    // the renderer is authority to launch a file or open Explorer.
+    ipcMain.handle('workspace:artifact', async (_event, runId, index, action) => {
+        if (process.env.OLLAMABRAH_AGENT !== 'native' || typeof runId !== 'string' ||
+            !/^run_[a-z0-9]+_[a-z0-9]+$/.test(runId) || !Number.isSafeInteger(index) || index < 0 ||
+            !['open', 'show'].includes(action)) throw new Error('Invalid artifact request.');
+        const { getRun, readRunEvents } = require('./proxy/agent-runs');
+        const run = getRun(runId);
+        if (run?.implementation !== 'native') throw new Error('Native run unavailable.');
+        const change = readRunEvents(runId).filter(e => e.type === 'file_changed')[index];
+        if (change?.result?.status !== 'done') throw new Error('Output unavailable.');
+        const access = require('./proxy/agent/files').accessFor(run.requestBody);
+        const file = access.resolve(change.result.destination || change.result.path);
+        if (file !== change.affected.at(-1)) throw new Error('Output location changed.');
+        if (action === 'show') return shell.showItemInFolder(file);
+        if (!require('node:fs').statSync(file).isFile() ||
+            !['.txt', '.md', '.pdf', '.png', '.jpg', '.jpeg', '.webp'].includes(path.extname(file).toLowerCase())) {
+            throw new Error('Use Show in folder to inspect this file type.');
+        }
+        const error = await shell.openPath(file);
+        if (error) throw new Error(error);
+    });
+
+    ipcMain.handle('workspace:native', async (_event, action, undoId) => {
         if (process.env.OLLAMABRAH_AGENT !== 'native') return null;
+        const { latestUndo, undo } = require('./proxy/agent/changes');
         const { workspace } = desktopSelection();
         const { accessFor, captureAccess, workspaceRoot } = require('./proxy/agent/files');
         let message = '';
@@ -743,8 +767,8 @@ function registerIpcHandlers() {
             });
             if (result.response === 1 && desktopSelection().workspace === workspace) filePreset = 'trusted';
         } else if (action === 'undo') {
-            const { latestUndo, undo } = require('./proxy/agent/changes');
             const preview = latestUndo(workspace);
+            if (undoId !== undefined && preview?.id !== undoId) throw new Error('Undo history changed. Review the latest change.');
             if (!preview) message = 'No recent changes to undo.';
             else {
                 const choice = await dialog.showMessageBox(win, {
@@ -758,7 +782,8 @@ function registerIpcHandlers() {
                 }
             }
         }
-        return { ...desktopSelection(), message };
+        const state = desktopSelection();
+        return { ...state, message, undoId: state.workspace && latestUndo(state.workspace)?.id };
     });
 }
 

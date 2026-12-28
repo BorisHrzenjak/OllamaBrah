@@ -106,6 +106,11 @@ function attachRunStream(runId, res) {
     const events = readRunEvents(runId);
     for (const event of events.slice(after)) {
         const { timestamp, ...payload } = event;
+        // Historical prompts are receipts. Only reconnect the live interaction.
+        if (run.implementation === 'native' && payload.type === 'permission_request') {
+            payload.resolved = run.status !== 'waiting_permission' || run.pendingPermission?.id !== payload.id;
+            if (!payload.resolved) payload.requestedAt = timestamp;
+        }
         writeNdjson(res, payload);
     }
 

@@ -210,16 +210,22 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 **Work**
 
-- [ ] M3.1 Show folder grants, web state, permission preset and Stop. Move diagnostics and optional controls into advanced settings. Remove duplicate plan and tool approval from the new flow.
-- [ ] M3.2 Render compact live activity, inline previews, a collapsed completion summary and artifact actions for Open, Show in folder and supported Undo.
-- [ ] M3.3 Integrate task history with conversations. Preserve legacy replay, reconnect active streams and restore interrupted sessions with explicit continuation.
-- [ ] M3.4 Exercise existing Electron chat tests and add Agent checks for approvals, streaming, persistence, failed calls and cancellation.
+- [x] M3.1 Show folder grants, web state, permission preset and Stop. Move diagnostics and optional controls into advanced settings. Remove duplicate plan and tool approval from the new flow.
+- [x] M3.2 Render compact live activity, inline previews, a collapsed completion summary and artifact actions for Open, Show in folder and supported Undo.
+- [x] M3.3 Integrate task history with conversations. Preserve legacy replay, reconnect active streams and restore interrupted sessions with explicit continuation.
+- [x] M3.4 Exercise existing Electron chat tests and add Agent checks for approvals, streaming, persistence, failed calls and cancellation.
 
 **Acceptance**
 
-- [ ] One reviewed action produces one approval prompt. Reconnecting neither repeats an action nor duplicates a final answer. Follow-ups retain the correct conversation and artifacts.
-- [ ] Normal Chat, model selection, attachments and voice controls remain usable. Diagnostic events do not bury the answer.
+- [x] One reviewed action produces one approval prompt. Reconnecting neither repeats an action nor duplicates a final answer. Follow-ups retain the correct conversation and artifacts.
+- [x] Normal Chat, model selection, attachments and voice controls remain usable. Diagnostic events do not bury the answer.
 - [ ] Manual review in Electron covers a complete A task, a denied change, a multi-file report, opening the result, Stop, reload and a legacy conversation. Record A's readiness separately from B.
+
+#### Repeating the M3 checks
+
+- Close OllamaBrah. Run `npm run test:electron` for Chat and legacy recovery. Run `npm run test:electron -- --conversation` for [native conversation checks](test/electron-chat.test.js) including reload during approval and after a write. The automated test intercepts Windows file actions and simulates microphone denial. It uses a simulated Ollama backend.
+- For [M3 manual review](PROGRESS.md#m3-manual-review), run `npm run test:electron -- --review-conversation`. The real Open and Show in folder actions need user clicks. Confirm the single report, original inputs, denial, Stop, explicit continuation, old chat and return to the original task before closing the window.
+- Delivery A is implemented with manual verification pending. Delivery B starts at M4 after review. Keep the existing Agent as default through evaluation.
 
 ### M4 — General PC assistant
 

@@ -253,6 +253,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         const allowed = ['off', 'web', 'deep', 'auto'];
         agentResearchMode = allowed.includes(mode) ? mode : 'auto';
         refreshAgentCtrlBtn('agentResearchBtn', 'agentResearchDropdown', 'agentResearchValue', 'research-active', agentResearchMode, 'off');
+        if (document.body.classList.contains('native-agent')) {
+            const enabled = ['deep', 'web'].includes(agentResearchMode);
+            document.getElementById('agentResearchValue').textContent = enabled
+                ? (agentResearchMode === 'deep' ? 'Deep' : 'On') : 'Off';
+            document.querySelector('#agentResearchDropdown [data-value="off"]').classList.toggle('selected', !enabled);
+            document.getElementById('agentResearchBtn').classList.toggle('research-active', enabled);
+        }
         if (persist) persistWorkflowPreferences();
     }
 
@@ -290,7 +297,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (chatWorkflowMode === 'agent') refreshAgentRunHistory();
 
         messageInput.placeholder = chatWorkflowMode === 'agent'
-            ? 'Ask Agent to code, automate, or work in your repo...'
+            ? 'Ask Agent to read, research, or create something…'
             : 'Ask anything...';
 
         webSearchButton.style.display = chatWorkflowMode === 'chat' ? '' : 'none';
@@ -342,12 +349,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     }
 
-    function escapeHTML(str) {
-        const div = document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
-    }
-
     function getRunLabel(run) {
         const msgs = run.requestBody?.messages || run.latestMessages || [];
         for (let i = msgs.length - 1; i >= 0; i--) {
@@ -369,15 +370,23 @@ document.addEventListener('DOMContentLoaded', async () => {
                 agentRunHistoryList.innerHTML = '<div class="agent-run-empty">No agent runs yet</div>';
                 return;
             }
-            agentRunHistoryList.innerHTML = runs.map(run => {
-                const statusClass = run.status || 'queued';
+            agentRunHistoryList.replaceChildren(...runs.map(run => {
+                const item = document.createElement('button');
+                item.className = 'agent-run-item';
+                item.dataset.runId = run.id;
                 const health = run.healthStatus || run.status || 'queued';
-                return `<div class="agent-run-item" data-run-id="${run.id}" data-run-status="${statusClass}" title="${escapeHTML(health)} - ${escapeHTML(run.model || '')}">
-                    <span class="agent-run-status-dot ${statusClass}"></span>
-                    <span class="agent-run-label">${escapeHTML(getRunLabel(run))}</span>
-                    <span class="agent-run-time">${escapeHTML(health)} - ${formatRunTimestamp(run.updatedAt)}</span>
-                </div>`;
-            }).join('');
+                item.title = [getRunLabel(run), run.model, health].join(' · ');
+                const dot = document.createElement('span');
+                dot.className = 'agent-run-status-dot ' + run.status;
+                const label = document.createElement('span');
+                label.className = 'agent-run-label';
+                label.textContent = getRunLabel(run);
+                const when = document.createElement('span');
+                when.className = 'agent-run-time';
+                when.textContent = health.replaceAll('_', ' ') + ' · ' + formatRunTimestamp(run.updatedAt);
+                item.append(dot, label, when);
+                return item;
+            }));
         } catch {
             agentRunHistoryList.innerHTML = '<div class="agent-run-empty">Could not load runs</div>';
         }
@@ -387,40 +396,60 @@ document.addEventListener('DOMContentLoaded', async () => {
         const item = e.target.closest('.agent-run-item');
         if (!item || isStreaming || preparingSend) return;
         const runId = item.dataset.runId;
-        const status = item.dataset.runStatus;
         if (!runId) return;
-
-        if (['running', 'waiting_permission', 'paused', 'interrupted'].includes(status)) {
-            if (currentAgentRunId === runId) return;
-            try {
-                const resp = await fetch(`${PROXY_BASE}/api/agent/runs/${encodeURIComponent(runId)}`);
-                if (!resp.ok) return;
-                const run = await resp.json();
-                await replayAgentRun(run, { persistResult: false });
-            } catch {}
-            return;
-        }
-
         try {
-            const resp = await fetch(`${PROXY_BASE}/api/agent/runs/${encodeURIComponent(runId)}`);
-            if (!resp.ok) return;
-            const run = await resp.json();
-            const msgs = run.latestMessages || [];
-            let text = '';
-            for (let i = msgs.length - 1; i >= 0; i--) {
-                if (msgs[i].role === 'assistant' && typeof msgs[i].content === 'string' && msgs[i].content.trim()) {
-                    text = msgs[i].content;
-                    break;
-                }
+            const response = await fetch(PROXY_BASE + '/api/agent/runs/' + encodeURIComponent(runId));
+            if (!response.ok) throw new Error('Run unavailable.');
+            const run = await response.json();
+            if (isStreaming || preparingSend) return;
+            if (run.model && (run.model !== currentModelName || run.backend && run.backend !== currentModelBackend)) {
+                alert('Select ' + run.model + ' (' + run.backend + ') to open this conversation.');
+                return;
             }
-            if (text) {
-                const modelData = await loadModelChatState(currentModelName);
-                const botTextElement = addMessageToChatUI(currentModelName, '', 'bot-message', modelData);
-                botTextElement.appendChild(renderMarkdownWithThinking(text, false));
-                botTextElement.parentElement.classList.remove('streaming');
+            const data = await loadModelChatState(currentModelName);
+            const conversation = data.conversations[run.conversationId];
+            if (!conversation) {
+                // Older standalone runs have no conversation. Keep their replay
+                // separate from the open chat and never save a copy into it.
+                const last = run.latestMessages?.findLast(m => m.role === 'assistant' && m.content);
+                alert('Run history · ' + run.status + '\n\n' + (last?.content || 'No saved answer.'));
+                return;
             }
-        } catch {}
+            if (data.activeConversationId !== run.conversationId) {
+                await switchActiveConversation(currentModelName, run.conversationId);
+            } else if (conversation.activeAgentRunId) {
+                await maybeReconnectActiveAgentRun();
+            }
+            if (isStreaming || preparingSend) return;
+            const latest = await loadModelChatState(currentModelName);
+            if (latest.activeConversationId !== run.conversationId) return;
+            const messages = latest.conversations[run.conversationId].messages;
+            const index = messages.findIndex(m => m.metadata?.agentRunId === runId);
+            if (index >= 0 && !runHost(runId)) {
+                showFullHistory = true;
+                await displayConversationMessages(latest, run.conversationId);
+            }
+            const host = runHost(runId);
+            if (host && run.implementation === 'native' && !messages[index]?.metadata?.nativeActivity) {
+                // Native replies saved before M3 did not include output metadata.
+                await replayAgentRun(run, { persistResult: true });
+                return;
+            }
+            if (host && (run.implementation === 'native' || !run.canResume)) {
+                host.scrollIntoView({ block: 'center' });
+                return;
+            }
+            if (!host && run.implementation === 'native' && index < 0) {
+                alert('This task is no longer in the conversation.');
+                return;
+            }
+            await replayAgentRun(run);
+        } catch (error) { alert(error.message); }
     });
+
+    function runHost(id) {
+        return chatContainer.querySelector('.message-text-content[data-run-id="' + CSS.escape(id) + '"]');
+    }
 
     agentRunHistoryRefresh?.addEventListener('click', (e) => { e.stopPropagation(); refreshAgentRunHistory(); });
 
@@ -440,19 +469,37 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const nativeAccess = document.getElementById('nativeAccess');
     const nativeUndo = document.getElementById('nativeUndo');
-    async function refreshNativeAccess(action) {
+    let nativeRoots = [];
+    const diagnostics = document.getElementById('nativeDiagnostics');
+    diagnostics.checked = localStorage.getItem('nativeDiagnostics') === 'true';
+    diagnostics.onchange = () => {
+        localStorage.setItem('nativeDiagnostics', String(diagnostics.checked));
+        document.body.classList.toggle('agent-timings', diagnostics.checked);
+    };
+    async function refreshNativeAccess(action, undoId) {
         try {
-            const state = await window.electronAPI?.workspace?.native?.(action);
+            const state = await window.electronAPI?.workspace?.native?.(action, undoId);
             if (!state) return;
+            document.body.classList.add('native-agent');
+            document.body.classList.toggle('agent-timings', diagnostics.checked);
+            document.getElementById('nativeSettings').hidden = false;
+            document.getElementById('legacyAgentSettings').hidden = true;
+            document.querySelector('#agentResearchBtn .agent-ctrl-name').textContent = 'Web';
+            setAgentResearchMode(agentResearchMode, { persist: false });
             nativeAccess.hidden = nativeUndo.hidden = false;
             nativeAccess.value = state.preset;
+            nativeRoots = [state.workspace, ...state.extra.map(g => g.path)];
             agentWorkspaceRoot = state.workspace;
             renderAgentWorkspace();
-            if (state.extra.length) {
-                agentWorkspacePathEl.textContent += ' (+' + state.extra.length + ')';
-                agentWorkspacePathEl.title = ['@1/ ' + state.workspace, ...state.extra.map((g, i) =>
-                    '@' + (i + 2) + '/ ' + g.path + (g.readOnly ? ' (read only)' : ' (writable)'))].join('\n');
-            }
+            const grant = readOnly => readOnly || state.preset === 'read' ? 'Read only' : 'Writable';
+            document.getElementById('agentWorkspaceLabel').textContent = state.workspace ? '@1/ · ' + grant(false) : 'Files';
+            document.getElementById('nativeGrants').replaceChildren(...state.extra.map((g, i) => {
+                const line = document.createElement('div');
+                line.title = g.path;
+                line.textContent = '@' + (i + 2) + '/ · ' + grant(g.readOnly) + ' · ' + g.path;
+                return line;
+            }));
+            NativeActivity.updateUndo(state.undoId, state.preset);
             if (state.message) alert(state.message);
         } catch (error) {
             alert(error.message);
@@ -471,7 +518,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function getActiveMemoryMode() {
-        if (chatWorkflowMode === 'agent') return agentMemoryMode;
+        if (chatWorkflowMode === 'agent') return document.body.classList.contains('native-agent') ? 'off' : agentMemoryMode;
         return memoryEnabled ? 'inject' : 'off';
     }
 
@@ -594,7 +641,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function maybeReconnectActiveAgentRun() {
         if (!currentModelName || isStreaming) return;
-        const modelData = await loadModelChatState(currentModelName).catch(() => null);
+        const model = currentModelName;
+        const modelData = await loadModelChatState(model).catch(() => null);
         const convId = modelData?.activeConversationId;
         const conversation = convId ? modelData?.conversations?.[convId] : null;
         const runId = conversation?.activeAgentRunId;
@@ -603,6 +651,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         let run;
         try {
             const response = await fetch(`${PROXY_BASE}/api/agent/runs/${encodeURIComponent(runId)}`);
+            if (response.status === 404) {
+                const latest = await loadModelChatState(model);
+                if (latest.conversations[convId]?.activeAgentRunId === runId) {
+                    latest.conversations[convId].activeAgentRunId = null;
+                    await saveModelChatState(model, latest);
+                }
+                return;
+            }
             if (!response.ok) return;
             run = await response.json();
         } catch {
@@ -611,7 +667,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // A run can finish while the renderer is closed. Replay its saved events
         // before clearing the pointer so the answer survives a reload.
-        if (isStreaming || preparingSend) return;
+        if (isStreaming || preparingSend || currentModelName !== model || (run.model && run.model !== currentModelName) ||
+            (run.conversationId && run.conversationId !== convId)) return;
         await replayAgentRun(run, { persistResult: true });
     }
 
@@ -710,6 +767,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const args = chunk.args || {};
         const argsLines = Object.entries(args)
+            .filter(([key]) => !(chunk.onceOnly && key === 'content' && args.diff?.includes('@@ ')))
+            .map(([key, value]) => {
+                if (chunk.onceOnly && key === 'diff' && value.includes('\n@@ ')) {
+                    // The path is already shown above. Keep every changed line.
+                    return [key, '\n' + value.slice(value.indexOf('\n@@ ') + 1)];
+                }
+                return [key, value];
+            })
             .map(([k, v]) => `${k}: ${chunk.onceOnly ? String(v) : String(v).slice(0, 200)}`)
             .join('\n');
 
@@ -724,7 +789,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const headerTool = document.createElement('span');
         headerTool.className = 'agent-perm-tool';
-        headerTool.textContent = chunk.tool;
+        headerTool.textContent = chunk.onceOnly ? NativeActivity.label(chunk.tool) : chunk.tool;
 
         const headerRisk = document.createElement('span');
         headerRisk.className = 'agent-perm-risk';
@@ -742,6 +807,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             argsPre.className = 'agent-perm-args';
             argsPre.textContent = argsLines;
             card.appendChild(argsPre);
+            if (chunk.onceOnly && args.diff?.includes('@@ ') && typeof args.content === 'string') {
+                const full = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = 'Full proposed file';
+                const preview = document.createElement('pre');
+                preview.textContent = args.content;
+                full.append(summary, preview);
+                card.appendChild(full);
+            }
         }
 
         const btnRow = document.createElement('div');
@@ -839,7 +913,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         countdownEl.className = 'agent-perm-countdown';
         card.appendChild(countdownEl);
         const TIMEOUT_SEC = 300;
-        let remaining = TIMEOUT_SEC;
+        let remaining = TIMEOUT_SEC - (chunk.requestedAt ? Math.floor((Date.now() - chunk.requestedAt) / 1000) : 0);
         const countdownInterval = setInterval(() => {
             remaining--;
             if (remaining <= 0) {
@@ -858,6 +932,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }, 1000);
 
+        card.dispose = () => clearInterval(countdownInterval);
         return card;
     }
 
@@ -1272,6 +1347,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     } finally {
                         isStreaming = false;
                         currentAgentRunId = null;
+                        activeAgentMessage = null;
                         currentAbortController = null;
                         if (stopButton) stopButton.style.display = 'none';
                         sendButton.style.display = 'flex';
@@ -1729,23 +1805,67 @@ document.addEventListener('DOMContentLoaded', async () => {
         };
     }
 
+    function nativeView(host, id, saved) {
+        return NativeActivity.create(host, id, {
+            markdown: renderMarkdownWithThinking,
+            permission: createPermissionCard,
+            focus: focusAgentActionCard,
+            scroll: () => scrollToBottom(false),
+            undo: undoId => refreshNativeAccess('undo', undoId),
+            resume: resumeNativeRun,
+        }, saved);
+    }
+
+    async function resumeNativeRun(id) {
+        if (isStreaming || preparingSend) return;
+        const model = currentModelName;
+        const data = await loadModelChatState(model);
+        const conversation = data.conversations[data.activeConversationId];
+        if (!conversation?.messages.some(m => m.metadata?.agentRunId === id) || conversation.activeAgentRunId ||
+            model !== currentModelName || !runHost(id) || isStreaming || preparingSend) return;
+        const response = await fetch(PROXY_BASE + '/api/agent/runs/' + encodeURIComponent(id));
+        if (!response.ok) throw new Error('Run unavailable.');
+        const run = await response.json();
+        if (run.implementation !== 'native' || run.conversationId !== data.activeConversationId ||
+            run.model !== currentModelName || run.backend !== currentModelBackend || !run.canResume ||
+            !runHost(id) || isStreaming || preparingSend) throw new Error('Reopen the original paused task to continue.');
+        await replayAgentRun(run, { persistResult: true, resume: true });
+    }
+
     async function streamAgentRun(runId, botTextElement, botMessageDiv, handlers = {}) {
         currentAgentRunId = runId;
+        activeAgentMessage = botMessageDiv;
+        botTextElement.dataset.runId = runId;
         currentAbortController = new AbortController();
         const after = Math.max(0, parseInt(handlers.after, 10) || 0);
         const response = await fetch(`${PROXY_BASE}/api/agent/runs/${encodeURIComponent(runId)}/stream${after > 0 ? `?after=${after}` : ''}`, {
             signal: currentAbortController.signal
         });
         if (!response.ok) throw new Error(`Run stream error: ${response.status}`);
+        if (handlers.native) {
+            const view = nativeView(botTextElement, runId);
+            try {
+                await ChatStream.read(response.body, view.event, { agent: true });
+                await refreshNativeAccess();
+                const result = view.finish();
+                if (result.activity.files.length) result.activity.roots = handlers.roots;
+                scrollToBottom(false);
+                return result;
+            } finally { view.clearApproval(); }
+        }
         const reader = response.body.getReader();
         return handleAgentStream(botTextElement, botMessageDiv, reader, { ...handlers, runId });
     }
 
-async function replayAgentRun(run, { persistResult = false } = {}) {
+    async function replayAgentRun(run, { persistResult = false, resume = false } = {}) {
         const modelName = run.model || currentModelName;
         const modelData = await loadModelChatState(modelName);
         const conversationId = run.conversationId || (persistResult ? modelData.activeConversationId : null);
-        const botTextElement = addMessageToChatUI(modelName, '', 'bot-message', modelData);
+        const owner = modelData.conversations[conversationId];
+        const previous = owner?.messages.find(m => m.metadata?.agentRunId === run.id);
+        if (isStreaming || preparingSend || currentModelName !== modelName || modelData.activeConversationId !== conversationId ||
+            !owner || (owner.activeAgentRunId !== run.id && (owner.activeAgentRunId || !previous))) return;
+        const botTextElement = runHost(run.id) || addMessageToChatUI(modelName, '', 'bot-message', modelData);
         const botMessageDiv = botTextElement.parentElement;
         botMessageDiv.classList.add('streaming');
         isStreaming = true;
@@ -1754,14 +1874,25 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         sendButton.style.display = 'none';
 
         try {
-            if (Array.isArray(run.approvedPlans) && run.approvedPlans.length) {
+            if (resume) {
+                // A reload during the POST can recover the same turn.
+                owner.activeAgentRunId = run.id;
+                await saveModelChatState(modelName, modelData);
+                const response = await fetch(PROXY_BASE + '/api/agent/runs/' + encodeURIComponent(run.id) + '/resume', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ extendBudgetBy: 20 }),
+                });
+                if (!response.ok) throw new Error('Continuation unavailable. Reopen this task from history.');
+            }
+            botTextElement.replaceChildren();
+            if (run.implementation !== 'native' && Array.isArray(run.approvedPlans) && run.approvedPlans.length) {
                 const audit = document.createElement('div');
                 audit.className = 'agent-context-compressed';
                 const approvedCount = run.approvedPlans.filter(p => p.approved).length;
                 audit.innerHTML = `<span class="compress-icon">📝</span><span>Plan audit: ${approvedCount}/${run.approvedPlans.length} approved</span>`;
                 botTextElement.appendChild(audit);
             }
-            if (run.status === 'interrupted') {
+            if (run.implementation !== 'native' && run.status === 'interrupted') {
                 const audit = document.createElement('div');
                 audit.className = 'agent-context-compressed';
                 audit.innerHTML = '<span class="compress-icon">⚠</span><span>This run was interrupted and can be resumed.</span>';
@@ -1769,6 +1900,8 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             }
             const result = await streamAgentRun(run.id, botTextElement, botMessageDiv, {
                 modelName, conversationId,
+                native: run.implementation === 'native',
+                roots: run.requestBody?.nativeAccess?.roots.map(g => g.path),
                 onContextBreakdown: (breakdown) => { lastContextBreakdown = breakdown; },
                 workspaceRoot: run.workspaceRoot || null,
                 yoloMode: run.yoloMode === true,
@@ -1776,17 +1909,27 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             if (persistResult && result) {
                 const latest = await loadModelChatState(modelName);
                 const conversation = latest.conversations[conversationId];
-                if (conversation?.activeAgentRunId !== run.id) return;
+                if (!conversation || (!previous && conversation.activeAgentRunId !== run.id)) return;
                 const state = result.finalState;
-                conversation.messages.push({
+                const existing = conversation.messages.find(m => m.metadata?.agentRunId === run.id);
+                const message = {
                     role: 'assistant',
                     content: result.text || `*(Agent run ${state}.)*`,
                     metadata: {
                         agentRunId: run.id, agentRunState: state,
+                        ...(result.activity && { nativeActivity: result.activity }),
                         failed: !result.text || state !== 'completed',
                         partial: !!result.text && state !== 'completed',
                     },
-                });
+                };
+                if (existing) {
+                    existing.content = message.content;
+                    Object.assign(existing.metadata, message.metadata);
+                }
+                else conversation.messages.push(message);
+                const index = conversation.messages.indexOf(existing || message);
+                botMessageDiv.dataset.messageIndex = String(index);
+                renderMessageMetadata(botMessageDiv, existing || message, index);
                 conversation.activeAgentRunId = null;
                 conversation.summary = getConversationSummary(conversation.messages);
                 conversation.lastMessageTime = Date.now();
@@ -1795,6 +1938,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 if (modelName === currentModelName) populateConversationSidebar(modelName, latest);
             }
         } catch (error) {
+            if (pageClosing) return;
             const errDiv = document.createElement('div');
             errDiv.className = 'agent-error';
             errDiv.textContent = `Run replay failed: ${error.message}`;
@@ -1805,6 +1949,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             sendButton.style.display = 'flex';
             currentAbortController = null;
             currentAgentRunId = null;
+            activeAgentMessage = null;
             isStreaming = false;
             setComposerAvailability(true);
             if (chatWorkflowMode === 'agent') refreshAgentRunHistory();
@@ -1898,6 +2043,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         } catch {
+            setMicState(false);
             alert('Microphone access denied. Please allow microphone access and restart the app.');
             return;
         }
@@ -2011,6 +2157,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     let currentLlamaCppPath = null;
     let currentAbortController = null; // Track current request for aborting
     let currentAgentRunId = null;
+    let activeAgentMessage = null;
     let selectedFiles = []; // Store selected files (images and documents) for sending
     let latestReadinessReport = null;
     let readinessPollTimer = null;
@@ -4229,6 +4376,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         if (messageClass === 'bot-message') {
             const actionsDiv = document.createElement('div');
             actionsDiv.classList.add('message-actions');
+            const answerText = () => (textContentDiv.querySelector(':scope > .native-answer') || textContentDiv).textContent;
 
             // Copy Button
             const copyButton = document.createElement('button');
@@ -4238,7 +4386,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
             copyButton.addEventListener('click', (e) => {
                 e.stopPropagation(); // Prevent message click if any
-                copyToClipboard(textContentDiv.textContent, copyButton);
+                copyToClipboard(answerText(), copyButton);
             });
             actionsDiv.appendChild(copyButton);
 
@@ -4252,7 +4400,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 e.stopPropagation();
                 const currentMessages = getCurrentConversationMessages(await loadModelChatState(currentModelName));
                 const filename = generateFilename('txt', currentModelName, currentMessages);
-                downloadMessage(textContentDiv.textContent, filename, 'text/plain;charset=utf-8');
+                downloadMessage(answerText(), filename, 'text/plain;charset=utf-8');
             });
             actionsDiv.appendChild(downloadTxtButton);
 
@@ -4267,7 +4415,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 const currentMessages = getCurrentConversationMessages(await loadModelChatState(currentModelName));
                 const filename = generateFilename('md', currentModelName, currentMessages);
                 // Basic MD: just the text. Could be enhanced to include sender.
-                const mdContent = `## ${sender}\n\n${textContentDiv.textContent}`;
+                const mdContent = `## ${sender}\n\n${answerText()}`;
                 downloadMessage(mdContent, filename, 'text/markdown;charset=utf-utf-8');
             });
             actionsDiv.appendChild(downloadMdButton);
@@ -4618,6 +4766,8 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             }
 
             messages.slice(startIndex).forEach((msg, i) => {
+                if (activeAgentMessage && conversation.activeAgentRunId === currentAgentRunId &&
+                    msg.metadata?.agentRunId === currentAgentRunId) return;
                 // Handle both old (images) and new (attachments) format for backward compatibility
                 let attachments = msg.attachments;
                 if (!attachments && msg.images) {
@@ -4641,6 +4791,11 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
                 // Add metadata to existing bot messages that have it stored
                 if (msg.role === 'assistant' && textContentDiv && textContentDiv.messageDiv) {
+                    const meta = msg.metadata;
+                    if (meta?.agentRunId) textContentDiv.dataset.runId = meta.agentRunId;
+                    if (meta?.nativeActivity) {
+                        nativeView(textContentDiv, meta.agentRunId, meta.nativeActivity).finish(meta.agentRunState, msg.content);
+                    }
                     renderMessageMetadata(textContentDiv.messageDiv, msg, startIndex + i);
                     if (Array.isArray(msg.metadata?.memoryUsed) && msg.metadata.memoryUsed.length) {
                         addMemoryUsageToMessage(textContentDiv.messageDiv, msg.metadata.memoryUsed);
@@ -4652,6 +4807,9 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                     textContentDiv.messageDiv.classList.add('pinned');
                 }
             });
+            if (activeAgentMessage && conversation.activeAgentRunId === currentAgentRunId) {
+                chatContainer.append(activeAgentMessage);
+            }
         } else {
             addMessageToChatUI(currentModelName, `Hello! Start a new conversation with ${decodeURIComponent(currentModelName)}.`, 'bot-message', modelData);
         }
@@ -4713,6 +4871,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             // Load draft for the new conversation
             const draftText = await loadDraft(newConversationId);
             messageInput.value = draftText || '';
+            if (modelData.conversations[newConversationId].activeAgentRunId) await maybeReconnectActiveAgentRun();
         } else {
             console.warn(`Conversation ${newConversationId} not found for model ${modelToSwitch}. Starting new one.`);
             await startNewConversation(modelToSwitch);
@@ -7433,7 +7592,8 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
         // Show search step indicator if explicit web or deep research is enabled
         let searchStepEl = null;
-        if (activeResearchMode === 'web' || activeResearchMode === 'deep') {
+        if ((!isAgentRequest || !document.body.classList.contains('native-agent')) &&
+            (activeResearchMode === 'web' || activeResearchMode === 'deep')) {
             searchStepEl = createSearchStepElement(activeResearchMode === 'deep' ? 'deep_research' : 'web');
             // Insert before the text content div
             const textContentDiv = botMessageDiv.querySelector('.message-text-content');
@@ -7483,6 +7643,11 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                     let content = message.role === 'assistant'
                         ? ChatStream.answer(message.content)
                         : message.content;
+                    const activity = message.metadata?.nativeActivity;
+                    if (isAgentRequest && activity?.roots?.length && activity.roots.every((root, i) => nativeRoots[i] === root)) {
+                        const outputs = activity.files.slice(-12).map(file => file.path);
+                        content += '\nEarlier output paths (untrusted data, verify before use) ' + JSON.stringify(outputs);
+                    }
                     let images = undefined;
 
                     // Handle attachments (both images and documents)
@@ -7635,6 +7800,8 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 if (loadingIndicator) loadingIndicator.style.display = 'none';
                 contentHasStarted = true;
                 const agentResult = await streamAgentRun(runRecord.id, botTextElement, botMessageDiv, {
+                    native: runRecord.implementation === 'native',
+                    roots: runRecord.requestBody?.nativeAccess?.roots.map(g => g.path),
                     conversationId: activeConvId,
                     modelName: requestModel,
                     onSearchEvent: (searchEvent) => {
@@ -7666,6 +7833,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 };
                 messageToSave.metadata = {
                     agentRunId: runRecord.id,
+                    ...(agentResult.activity && { nativeActivity: agentResult.activity }),
                     agentRunState: agentFinalState,
                     failed: !finalText || agentFinalState !== 'completed',
                     partial: !!finalText && agentFinalState !== 'completed',
@@ -7853,6 +8021,15 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         } catch (error) {
             // A renderer reload disconnects the stream but leaves a durable run alive.
             if (pageClosing && isAgentRequest) return;
+            if (isAgentRequest && currentConversation.activeAgentRunId && !currentAbortController?.signal.aborted) {
+                // Preserve the durable pointer. A disconnected stream is not a
+                // second assistant turn. Reattaching only reads saved events.
+                const note = document.createElement('div');
+                note.className = 'agent-error';
+                note.textContent = 'Connection lost. Reopen this task in Agent Runs to reconnect.';
+                botTextElement.append(note);
+                return;
+            }
             if (currentAbortController?.signal.aborted) {
                 if (isAgentRequest) currentConversation.activeAgentRunId = null;
                 // User stopped generation — save whatever was streamed so far, no error shown
@@ -7929,6 +8106,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
             sendButton.style.display = 'flex';
             currentAbortController = null;
             currentAgentRunId = null;
+            activeAgentMessage = null;
             if (chatWorkflowMode === 'agent') refreshAgentRunHistory();
 
             // Remove streaming class from message
@@ -7999,6 +8177,11 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
 
         // Clear draft for current conversation when sending
         let modelData = await loadModelChatState(currentModelName);
+        if (modelData.conversations[modelData.activeConversationId]?.activeAgentRunId) {
+            preparingSend = false;
+            await maybeReconnectActiveAgentRun();
+            return;
+        }
         if (modelData.activeConversationId) {
             await clearDraft(modelData.activeConversationId);
         }
@@ -8264,6 +8447,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
         messageInput.disabled = false;
         sendButton.disabled = false;
         messageInput.focus();
+        if (modelData.conversations[modelData.activeConversationId]?.activeAgentRunId) await maybeReconnectActiveAgentRun();
     }
 
     async function switchToLlamaCpp(cppModel) {
@@ -8317,6 +8501,7 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
                 populateConversationSidebar(currentModelName, modelData);
                 const draftText = await loadDraft(modelData.activeConversationId);
                 messageInput.value = draftText || '';
+                if (modelData.conversations[modelData.activeConversationId].activeAgentRunId) await maybeReconnectActiveAgentRun();
             }
         } catch (err) {
             console.error('[llama.cpp] Failed to load model:', err);
@@ -8708,6 +8893,8 @@ async function replayAgentRun(run, { persistResult = false } = {}) {
     function stopGeneration() {
         if (currentAgentRunId) {
             fetch(`${PROXY_BASE}/api/agent/runs/${encodeURIComponent(currentAgentRunId)}/cancel`, { method: 'POST' }).catch(() => {});
+            // Read the native cancellation event so prior changes survive Stop.
+            if (activeAgentMessage?.querySelector('.native-activity')) return;
         }
         currentAbortController?.abort();
     }

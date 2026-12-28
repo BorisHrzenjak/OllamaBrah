@@ -12,8 +12,9 @@ const { app } = require('electron');
 const root = path.resolve(__dirname, '..', process.argv.includes('--packaged') ? 'dist/win-unpacked/resources/app.asar' : '.');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
 const filesMode = process.argv.includes('--files') || process.argv.includes('--review-files');
-const native = filesMode || process.argv.includes('--native') || process.argv.includes('--review-native');
-const review = process.argv.includes('--review-baseline') || process.argv.includes('--review-native') || process.argv.includes('--review-files');
+const conversationMode = process.argv.includes('--conversation') || process.argv.includes('--review-conversation');
+const native = conversationMode || filesMode || process.argv.includes('--native') || process.argv.includes('--review-native');
+const review = ['baseline', 'native', 'files', 'conversation'].some(name => process.argv.includes('--review-' + name));
 const baseline = native || review || process.argv.includes('--baseline');
 const samples = path.join(home, 'samples');
 const workspace = baseline && require('./baseline/fixtures').seed(samples);
@@ -40,6 +41,8 @@ const requests = [];
 let mode = 'normal';
 let disconnected = 0;
 let finishAgent;
+const report = 'Orion | Ada | 14 May | pending\n';
+const reportAnswer = 'Saved the project report.';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check, label) {
     for (let i = 0; i < 200; i++) {
@@ -52,7 +55,8 @@ async function until(check, label) {
 
 const backend = http.createServer(async (req, res) => {
     const json = data => res.end(JSON.stringify(data));
-    if (req.url === '/api/tags') return json({ models: [{ name: model, model, size: 12345 }] });
+    if (req.url === '/api/tags') return json({ models: [{ name: model, model, size: 12345 },
+        ...(conversationMode ? [{ name: 'other:qa', model: 'other:qa', size: 12345 }] : [])] });
     if (req.url === '/api/ps') return json({ models: [{ name: model, model, context_length: 8192 }] });
     if (req.url === '/api/show') return json({ capabilities: ['completion', 'tools', 'thinking'] });
     if (req.url !== '/api/chat') return json({});
@@ -60,7 +64,26 @@ const backend = http.createServer(async (req, res) => {
     for await (const chunk of req) data += chunk;
     requests.push(JSON.parse(data));
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
-    if (filesMode && fileTasks[mode]) {
+    if (conversationMode && mode === 'report') {
+        const results = requests.at(-1).messages.filter(m => m.role === 'tool');
+        const call = (name, args) => json({ message: { tool_calls: [{ function: { name, arguments: args } }] }, done: true });
+        if (!results.length) return call('read_file', { path: 'notes.md' });
+        if (results.length === 1) return call('read_file', { path: 'status.txt' });
+        if (!results[0].content.includes('Owner Ada') || !results[1].content.includes('stage=pending')) {
+            return json({ message: { content: 'Missing source data.' }, done: true });
+        }
+        if (results.length === 2) return call('write_file', { path: 'report.txt', content: report });
+        if (!results[2].content.includes('"saved":"report.txt"')) return json({ message: { content: 'Write failed.' }, done: true });
+        res.write(JSON.stringify({ message: { content: 'Saved the ' } }) + '\n');
+        await sleep(500);
+        return json({ message: { content: 'project report.' }, done: true });
+    }
+    if (conversationMode && mode === 'missing') {
+        const last = requests.at(-1).messages.findLast(m => m.role === 'tool');
+        if (!last) return json({ message: { tool_calls: [{ function: { name: 'read_file', arguments: { path: 'absent.txt' } } }] }, done: true });
+        return json({ message: { content: last.content.includes('not found') ? 'File missing.' : 'Unexpected read.' }, done: true });
+    }
+    if ((filesMode || conversationMode) && fileTasks[mode]) {
         const [, name, args, expected, answer] = fileTasks[mode];
         // A rejected, unavailable tool can be followed by the final-answer hint.
         const last = requests.at(-1).messages.findLast(m => m.role === 'tool');
@@ -130,6 +153,7 @@ async function exercise(wc) {
         await click('agentWorkflowButton');
         await until(async () => await js(el('agentWorkspacePath') + '.textContent') === workspace, 'test workspace');
         console.log('Inspect this folder before closing OllamaBrah', workspace);
+        if (conversationMode) return exerciseConversation({ wc, js, click, el, ready, conversation, history, before, snapshot });
         if (filesMode) {
             if (!review) require('electron').dialog.showMessageBox = async (_window, options) => {
                 assert.equal(options.buttons[1], 'Undo');
@@ -334,6 +358,197 @@ async function exercise(wc) {
     console.log('PASS restoring an agent response completed with the renderer closed');
 }
 
+async function exerciseConversation({ wc, js, click, el, ready, conversation, history, before, snapshot }) {
+    const owner = (await history()).activeConversationId;
+    const runs = require(path.join(root, 'proxy/agent-runs'));
+    const count = selector => js('document.querySelectorAll(' + JSON.stringify(selector) + ').length');
+    const choose = selector => js('document.querySelector(' + JSON.stringify(selector) + ').click()');
+    const reload = async () => {
+        await new Promise(resolve => {
+            wc.once('did-finish-load', resolve);
+            wc.reload();
+        });
+        await until(() => js("document.body.classList.contains('native-agent')"), 'native controls');
+    };
+    async function start(scenario, prompt) {
+        mode = scenario;
+        const prior = requests.length;
+        await js(el('messageInput') + '.value=' + JSON.stringify(prompt) + ';' + el('sendButton') + '.click()');
+        await until(() => requests.length > prior, scenario);
+    }
+    async function userClick(selector, label) {
+        await until(() => count(selector), label);
+        if (!review) return choose(selector);
+        console.log(label);
+        while (await count(selector)) await sleep(200);
+    }
+
+    assert.equal(await js(el('agentResearchValue') + '.textContent'), 'Off');
+    assert.equal(await js(el('nativeAccess') + '.value'), 'ask');
+    assert(await js(el('micButton') + '.offsetWidth > 0 && !' + el('micButton') + '.disabled'));
+    assert(await js(el('modelSwitcherButton') + '.offsetWidth > 0'));
+    await start('report', 'Read notes.md and status.txt. Save the project details in report.txt. Choose Allow once.');
+    await until(() => count('.agent-perm-allow'), 'single review');
+    const id = (await conversation()).activeAgentRunId;
+    const permission = runs.getRun(id).pendingPermission.id;
+    if (!review) {
+        await reload();
+        await until(() => count('.agent-perm-allow'), 'reconnected prompt');
+        assert.equal(runs.getRun(id).pendingPermission.id, permission);
+    }
+    assert.equal(await count('.agent-permission-card'), 1);
+    assert.equal(await count('.agent-perm-buttons button'), 2);
+    assert(await js("document.querySelector('.agent-perm-args').textContent.includes('Orion')"));
+    await userClick('.agent-perm-allow', 'Choose Allow once for report.txt');
+    if (!review) {
+        await until(() => js("document.querySelector('.native-answer')?.textContent.trim() === 'Saved the'"), 'partial answer');
+        await reload();
+        await until(async () => !(await conversation()).activeAgentRunId, 'reconnect after write');
+    }
+    await until(ready, 'report completion');
+    assert.equal((await conversation()).messages.at(-1).content, reportAnswer);
+    assert.equal(await count('.native-activity[open], .agent-permission-card, .agent-run-section'), 0);
+    const expected = { ...before, 'workspace/report.txt': Buffer.from(report) };
+    assert.deepEqual(snapshot(samples), expected);
+    const destination = path.join(workspace, 'report.txt');
+    const original = fs.statSync(destination).mtimeMs;
+    const events = runs.readRunEvents(id);
+    for (const type of ['permission_request', 'permission_decision', 'file_changed']) {
+        assert.equal(events.filter(e => e.type === type).length, 1, type);
+    }
+    assert.equal(events.filter(e => e.type === 'plan_request').length, 0);
+    console.log('PASS single approval, two source reads, streaming and exact report');
+    await reload();
+    await until(async () => await ready() && await count('.native-file'), 'saved output after reload');
+    assert.equal(await count('.native-undo:not([hidden])'), 1);
+    assert.equal(await count('.native-answer'), 1);
+    assert.equal(await count('.agent-permission-card'), 0);
+    if (!review) {
+        const { shell } = require('electron');
+        const opened = [];
+        shell.openPath = async file => { opened.push(['open', file]); return ''; };
+        shell.showItemInFolder = file => { opened.push(['show', file]); };
+        await choose('.native-file button:first-of-type');
+        await until(() => opened.length, 'open');
+        await choose('.native-file button:nth-of-type(2)');
+        await until(() => opened.length === 2, 'show');
+        const call = (runId, i) => js('window.electronAPI.workspace.artifact(' + JSON.stringify(runId) + ',' + i + ',"open").then(()=>false,()=>true)');
+        assert(await call('../invalid', 0));
+        assert(await call(id, 1));
+        const dummy = path.join(workspace, 'empty.cmd');
+        fs.writeFileSync(dummy, '');
+        runs.appendRunEvent(id, { type: 'file_changed', affected: [dummy],
+            result: { status: 'done', path: 'empty.cmd', operation: 'write' } });
+        assert(await call(id, 1));
+        fs.unlinkSync(dummy);
+        await js('window.electronAPI.store.set("agentWorkspaceRoot", null)');
+        assert(await call(id, 0));
+        await js('window.electronAPI.store.set("agentWorkspaceRoot",' + JSON.stringify(workspace) + ')');
+        assert.deepEqual(opened, [['open', destination], ['show', destination]]);
+    }
+    if (review) {
+        await js("const next = document.createElement('button'); next.id='nextReview'; next.className='native-action';" +
+            "next.textContent='After Open and Show in folder, click here for the next check'; next.onclick=()=>next.remove();" +
+            "document.querySelector('.native-files').after(next); next.scrollIntoView();");
+        await userClick('#nextReview', 'Open report.txt and choose Show in folder, then proceed to the next check.');
+    }
+    await start('reject', 'Deny this edit to status.txt.');
+    await userClick('.agent-perm-deny', 'Choose Deny');
+    await until(ready, 'denial');
+    assert((await conversation()).messages.at(-1).metadata.nativeActivity.denied);
+    assert(requests.at(-1).messages.some(m => m.role === 'assistant' && m.content.startsWith(reportAnswer) && m.content.includes('report.txt')));
+    await start('missing', 'Read absent.txt. It should be missing.');
+    await until(ready, 'recoverable error');
+    const failed = (await conversation()).messages.at(-1);
+    assert.equal(failed.content, 'File missing.');
+    assert.equal(failed.metadata.nativeActivity.errors, 1);
+    assert.deepEqual(snapshot(samples), expected);
+    console.log('PASS saved artifacts, follow-up, denied change and failed read');
+    await start('stall', 'Press Stop to cancel this request.');
+    const stopped = (await conversation()).activeAgentRunId;
+    await userClick('#stopButton[style*="flex"]', 'Press Stop');
+    await until(async () => disconnected && await ready(), 'Stop');
+    assert.equal(runs.getRun(stopped).status, 'cancelled');
+    assert.equal((await conversation()).messages.at(-1).metadata.agentRunState, 'cancelled');
+
+    // Simulate a process restart with an unfinished run and an old, plain conversation.
+    const state = await history();
+    const prompt = 'Continue the interrupted task.';
+    const unfinished = runs.createRun({ conversationId: owner, model, backend: 'ollama',
+        workspaceRoot: workspace, messages: [{ role: 'user', content: prompt }] });
+    runs.recoverInterruptedRuns();
+    state.conversations[owner].activeAgentRunId = unfinished.id;
+    state.conversations[owner].messages.push({ role: 'user', content: prompt });
+    state.conversations.legacy = { id: 'legacy', summary: 'Earlier chat', lastMessageTime: Date.now(),
+        messages: [{ role: 'user', content: 'Old question' }, { role: 'assistant', content: 'Original answer' }] };
+    await js('window.electronAPI.store.set(' + JSON.stringify(key) + ',' + JSON.stringify(state) + ')');
+    mode = 'normal';
+    const calls = requests.length;
+    await reload();
+    const resume = '.message-text-content > button.native-action';
+    await until(async () => await count(resume) && await ready(), 'interrupted task');
+    assert.equal(requests.length, calls);
+    await userClick(resume, 'Choose Continue once for the interrupted task');
+    await until(async () => requests.length > calls && await ready(), 'explicit continuation');
+    assert.equal(requests.length, calls + 1);
+    const turns = (await conversation()).messages.filter(m => m.metadata?.agentRunId === unfinished.id);
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0].metadata.agentRunState, 'completed');
+    await choose('.conversation-item[data-conversation-id="legacy"]');
+    await until(() => js("document.querySelector('.bot-message')?.textContent.includes('Original answer')"), 'old conversation');
+    assert.equal(await count('.native-activity'), 0);
+    const selector = '.agent-run-item[data-run-id="' + id + '"]';
+    await until(() => count(selector), 'report in history');
+    if (review) {
+        console.log('Check Original answer in Earlier chat. Select the report task in Agent runs.');
+        while ((await history()).activeConversationId !== owner) await sleep(200);
+    } else await choose(selector);
+    await until(() => count('.native-file'), 'original conversation');
+    assert.equal((await history()).activeConversationId, owner);
+    assert.equal(await count('.message-text-content[data-run-id="' + id + '"]'), 1);
+    assert.equal((await conversation()).messages.filter(m => m.metadata?.agentRunId === id).length, 1);
+    assert.equal((await history()).conversations.legacy.messages.length, 2);
+    assert.equal(fs.statSync(destination).mtimeMs, original);
+    assert.deepEqual(snapshot(samples), expected);
+    assert.equal(requests.length, calls + 1);
+    console.log('PASS Stop, explicit recovery, old chat, original task with no repeated writes or answers');
+    if (!review) {
+        const { dialog } = require('electron');
+        let confirmations = 0;
+        dialog.showMessageBox = async (_window, options) => {
+            assert.match(options.detail, /report\.txt/);
+            confirmations++;
+            return { response: 1 };
+        };
+        assert(await js("window.electronAPI.workspace.native('undo','stale').then(()=>false,()=>true)"));
+        assert.equal(confirmations, 0);
+        await js("window.alert=m=>{window.lastNotice=m}; void 0");
+        await choose('.native-undo');
+        await until(() => js('!!window.lastNotice'), 'artifact undo');
+        assert.equal(confirmations, 1);
+        assert.deepEqual(snapshot(samples), before);
+        assert.equal(await count('.native-undo:not([hidden])'), 0);
+        await click('chatWorkflowButton');
+        await click('modelSwitcherButton');
+        const alternate = '#modelSwitcherDropdown [data-model-name="other:qa"]';
+        await until(() => count(alternate), 'model selection');
+        await choose(alternate);
+        await until(() => js(el('modelNameDisplay') + ".textContent.includes('other:qa')"), 'changed model');
+        // Exercise the real control without using hardware or loading Whisper.
+        await js(`{
+            const originalFetch = window.fetch;
+            window.fetch = (url, opts) => String(url).includes('/api/stt/')
+                ? Promise.resolve(new Response('{"status":"ready"}')) : originalFetch(url, opts);
+            navigator.mediaDevices.getUserMedia = async () => { window.micRequested = true; throw Error('disabled'); };
+            void 0;
+        }`);
+        await click('micButton');
+        await until(() => js("window.micRequested && window.lastNotice.includes('Microphone')"), 'voice control');
+        assert.equal(await js(el('micButton') + '.title'), 'Voice Input');
+        console.log('PASS bound artifact undo, model selection and simulated microphone refusal');
+    }
+}
+
 function fail(err) {
     console.error('FAIL', err);
     app.exit(1);
@@ -348,6 +563,7 @@ app.once('browser-window-created', (_, win) => {
         if (level >= 3 && message.startsWith('Uncaught')) fail(new Error(message));
     });
     wc.once('did-finish-load', () => exercise(wc).then(() => {
+        if (review && conversationMode) return console.log('Check the single report in the original conversation, then close OllamaBrah.');
         if (review) return console.log(filesMode
             ? 'Check that log.txt contains Later edit and the other inputs are unchanged, then close OllamaBrah.'
             : 'Compare the two results with the folder, then close OllamaBrah.');

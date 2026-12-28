@@ -1,0 +1,80 @@
+.native-agent #agentInlineControls .agent-ctrl:not(:has(#agentResearchBtn)),
+.native-agent #agentResearchDropdown [data-value="auto"],
+body:not(.native-agent) .native-file button,
+body:not(.agent-timings) .native-timings {
+    display: none;
+}
+
+.native-agent #agentWorkspaceBar { flex-wrap: wrap; }
+.native-agent #agentWorkspaceMeta { flex: 1 1 150px; }
+#nativeGrants:empty { display: none; }
+#nativeGrants {
+    max-height: 74px;
+    overflow: auto;
+    font-size: var(--font-size-xs);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+.native-agent #inputArea[data-workflow-mode="agent"] #stopButton {
+    width: auto;
+    gap: 5px;
+    padding: 0 9px;
+}
+.native-agent #inputArea[data-workflow-mode="agent"] #stopButton::after { content: 'Stop'; }
+
+.native-activity, .native-note, .native-files, .native-action {
+    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+.native-activity { margin-bottom: 8px; }
+.native-summary {
+    width: fit-content;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.native-summary:hover { color: var(--text-primary); }
+.streaming .native-summary { color: var(--accent); }
+.native-activity .native-steps {
+    margin: 6px 0;
+    padding-left: 24px;
+    max-height: 200px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.native-timings { color: var(--text-muted); }
+.native-review .agent-perm-args { max-height: 32vh; overflow: auto; }
+.native-review details { margin-bottom: 10px; font-size: var(--font-size-sm); }
+.native-review summary { cursor: pointer; color: var(--text-secondary); }
+.native-review details pre { max-height: 30vh; overflow: auto; }
+.bot-message:has(.native-files) { width: 460px; }
+.native-note { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.native-files {
+    margin-top: 12px;
+    max-height: 34vh;
+    overflow: auto;
+    border-radius: 9px;
+    border: 1px solid var(--border-subtle);
+}
+.native-file {
+    padding: 8px 10px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.native-file + .native-file { border-top: 1px solid var(--border-subtle); }
+.native-name {
+    color: var(--text-primary);
+    flex: 1 1 140px;
+    overflow-wrap: anywhere;
+}
+.native-action {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 9px;
+    cursor: pointer;
+}
+.native-action:hover { border-color: var(--accent); color: var(--text-primary); }
+.native-action:disabled { opacity: 0.6; cursor: wait; }

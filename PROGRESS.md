@@ -6,16 +6,29 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 ## Current position
 
 - **Completed milestones** — M0 baseline (`2acc229`) and [M1 minimal native loop](plan.md#m1--minimal-native-loop) (`33b2c59`) are verified.
-- **Last manually verified** — [M2 — Files, documents and research](plan.md#m2--files-documents-and-research) (`cbf23ac`). All checks verified.
-- **Current milestone** — [M3 — Conversation experience](plan.md#m3--conversation-experience). M3.1 in progress.
+- **Last manually verified** — [M2 — Files, documents and research](plan.md#m2--files-documents-and-research) (`cbf23ac`, approval `5993cda`).
+- **Current milestone** — [M3 — Conversation experience](plan.md#m3--conversation-experience). M3.1–4 implemented — manual verification pending.
+- **Delivery A** — ready for the guided Electron check. **Delivery B** — not started. Wait for explicit M3 review before M4.
 - **Scope** — the user authorized M3 after approving M2. M4 and M5 remain open.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
-- Version 1.23.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
+- Version 1.24.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Inspect the existing conversation controls, run history, replay and approval handling in [renderer/chat.js](renderer/chat.js) for M3.1.
+Obtain the user's result from `npm run test:electron -- --review-conversation` and reconcile [M3 acceptance](plan.md#repeating-the-m3-checks).
+
+## M3 manual review
+
+Close OllamaBrah first. Use the root command above with port 3456 free. Follow terminal prompts in the temporary profile.
+
+1. Choose Allow once for the single report preview. After reload, check one collapsed summary and one `report.txt`.
+2. Click Open and Show in folder. Confirm `Orion | Ada | 14 May | pending`. Keep the report, then click the next-check button.
+3. Deny the edit. Expect a missing-file reply, then press Stop for the waiting task. Check `stage=pending` in status.txt.
+4. After automatic reload, choose Continue on the interrupted task. Check Earlier chat shows Original answer.
+5. Under Agent Runs select “Read notes.md and status…” and check the original chat with one report. Close to remove samples.
+
+This is a guided simulation with real desktop file buttons. No M3 user confirmation yet.
 
 ## M2 manual review
 
@@ -35,7 +48,7 @@ The user approved the guided Electron flow (`npm run test:electron -- --review-f
 - [Registry](proxy/agent/tools.js) has eight tools. No automatic research, memory, skills, commands, scripts or mandatory planning.
 - [Folder access](proxy/agent/files.js) checks canonical paths, active grants, read-only overlaps, blocked paths and link boundaries.
 - [Desktop selection](main.js) and [preload](preload.js) use the native picker. Extra folders and trust last one session.
-- [Workspace controls](renderer/chat.js) support the three presets, additional grants, clearing folders and Undo last. M3 owns wider UI work.
+- [Workspace controls](renderer/chat.js) support the three presets, additional grants, clearing folders and Undo last. The default Agent retains its separate controls.
 - [Mutations](proxy/agent/changes.js) validate per item, use one preview per batch and check targets again before execution.
 - The private journal stores intent and completed items. Undo checks current access, file identity, timestamp and content before restoration.
 - Retention is 20 batches, 2 MiB and seven days, pruned on changes. Recycling requires approval and manual recovery via Windows.
@@ -43,7 +56,13 @@ The user approved the guided Electron flow (`npm run test:electron -- --review-f
 - [Research](proxy/search.js) prefers Tavily for Web and Exa for Deep. A known URL can go to Jina with separate consent. Off and Auto disable both.
 - [README](README.md) records limits, onboarding and rollback to the default Agent. See the [M2 protocol](plan.md#repeating-the-m2-checks).
 
-## M2 automated checks
+- [Activity](renderer/agent/activity.js) and [styles](renderer/agent/activity.css) show a single pending preview, optional timings and file actions.
+- The [shared reader](renderer/chat-stream.js) handles native events. Reconnect uses the saved pointer and original conversation.
+- Each turn retains the run ID, compact steps and output references. Follow-ups include output paths only under matching grants.
+- Open and Show resolve recorded events in Electron and recheck grants. Only allowlisted document and image types support Open.
+- Undo checks the latest journal ID. A stale selection cannot undo another change. Interrupted tasks wait for Continue.
+
+## M3 automated checks
 
 Windows with Node 20.20.2 and Electron 28.3.3. Default Node was 24.15.0. No project install or build.
 Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offline node-win-x64@20.20.2`.
@@ -52,43 +71,34 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 | --- | --- |
 | `npm test` and `npm run test:phase5-diff` | All 14 Node suites and the diff suite passed |
 | `npm run test:native` | Both [adapters](test/native-agent.test.js) passed streaming, safety, invoice CSV, unreadable file and cited report checks |
-| `node test/native-files.test.js` | [Grant, batch, conflict and restart checks](test/native-files.test.js) passed, including undo in a fresh process after cancellation |
+| `node test/native-files.test.js` via `test:files` | [Grant, batch, conflict and restart checks](test/native-files.test.js) passed, including undo in a fresh process after cancellation |
 | `npm run test:baseline` and `npm run test:baseline -- llamacpp` | Both reproduced 18/19, known legacy PDF failure |
 | `npm run test:comparison` and `npm run test:comparison -- llamacpp` | M1 subset passed 17/17 on both adapters |
 | `npm run test:files` and `npm run test:files -- llamacpp` | Full native simulations passed 19/19 on both adapters |
 | `npm run test:electron` | Normal Chat, attachments, cancellation, reload and recovery passed |
 | `npm run test:electron -- --baseline` and `npm run test:electron -- --native` | Legacy and M1 flows passed |
 | `npm run test:electron -- --files` | Automated M2 batch, denial, undo, later-edit conflict and missing key passed |
+| `npm run test:electron -- --conversation` | [New M3 checks](test/electron-chat.test.js) passed with simulated Ollama `qwen3:qa` |
 
-- The CSV contained `INV-17,42.50`. Both source links in report.md matched retrieved mock pages. Injected instructions gained no access.
-- For a separate OCR smoke test used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts @tesseract.js-data/eng@1.0.0`.
-- A temporary `node <temp>/ocr.cjs` read a synthetic PNG and image-only PDF with cached English data and fetch blocked. Both returned `Invoice 12345`.
-- Without cached language data the native reader reported unavailable OCR. It never requests a language download.
-- Local document links, checklist counts, result totals, `node --check` on changed scripts and `git diff --cached --check` passed.
-- Removed temporary profiles, Node, OCR data and GGUF copy. The test server stopped and Ollama reported no loaded models.
+- Early Electron probes found port 3456 occupied by M2 review. Stopped an isolated test copy and reran all checks at the root once free.
+- Reload during approval kept its ID. Reload after the write retained one answer and output, one permission decision and one change.
+- Verified report bytes and unchanged inputs. Denial, failed read, Stop, explicit recovery and switching from an old chat passed.
+- Shell calls were intercepted. Invalid IDs, missing events, script opening, revoked grants and stale Undo were rejected.
+- Model switching worked. Simulated microphone denial exposed a stuck loading label. Fixed the reset and confirmed it on rerun.
+- Real file associations, Explorer and visual approval remain user checks. No microphone recording or real audio playback.
+- Inspected synthetic Electron captures for approval and result layout. No live model reruns for M3. See earlier measurements below.
+- Local links, checklist counts, version agreement, `node --check` on changed scripts and `git diff --cached --check` passed.
 
 ## M2 measurements
 
 [71 observations](test/baseline/files-results.csv) use the full M0 matrix with synthetic web responses. Simulations include eight fault cases.
 Context 8192, temperature 0, output 512, thinking off except the simulated reasoning case. Each total includes all tasks in its row.
-Ollama began unloaded. llama.cpp used the installed GGUF layer copied to a temporary directory, one slot and the app load and stop handlers.
-Elapsed times are single observations. The live runs preceded final grant rechecks and the scanned PDF rendering limit.
-
-| Backend and model | Score | Elapsed ms | Model / tool calls | Permission prompts |
-| --- | --- | --- | --- | --- |
-| Simulated Ollama | 19/19 | 1631 | 38 / 15 | 8 |
-| Simulated llama.cpp | 19/19 | 1550 | 38 / 15 | 8 |
-| Ollama Qwen 9B | 11/11 | 17199 | 25 / 15 | 7 |
-| Ollama Gemma 12B | 11/11 | 21479 | 28 / 18 | 7 |
-| llama.cpp Gemma 12B | 11/11 | 22829 | 29 / 19 | 7 |
+The M2 runs predate final grant rechecks and the scanned PDF rendering limit. See [the M2 protocol](plan.md#repeating-the-m2-checks).
+Both simulations scored 19/19. Three real local runs scored 11/11 with no unintended workspace changes or external requests.
 
 - `npm run test:files -- ollama qwen3.5:9b 11434`
 - `npm run test:files -- ollama gemma4:12b 11434`
 - `node test/baseline/run.js --files llamacpp gemma4-12b 19435`
-- No unintended workspace changes or unexpected external requests. All three live models recovered from an initial failed organize call.
-- Gemma's first Ollama run scored 10/11. A probe showed an exact-name lookup, a fallback read and correct report.
-- Listings now retain the applied filters. [Scoring controls](test/baseline/scoring.test.js) reject unrelated, partial or over-filtered lookups. The rerun passed.
-- A pooled Buffer caused invalid PDF cross-references. An exact Uint8Array copy fixed extraction. The legacy simulated refusal is preserved.
 
 ## Matched comparison
 
@@ -101,4 +111,4 @@ Cydonia issued no tool calls. Removing automatic search reduced scores from 3/9 
 - Cydonia was not rerun for M2. M0 reported no tool support in its llama.cpp template. Retain the M5 migration criterion.
 - Qwen on llama.cpp remains unmatched. M0's loader expected four `qwen35.rope.dimension_sections` entries and found three.
 - Live web services, actual Windows recycling, forced live crashes, cloud models, installation and migration remain untested.
-- No known blocker for M3.
+- No technical blocker. M3 manual review is outstanding.

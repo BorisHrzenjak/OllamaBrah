@@ -2,7 +2,7 @@
 
 // Both the Electron renderer and the agent client consume Ollama NDJSON.
 const ChatStream = (() => {
-    async function read(body, onChunk) {
+    async function read(body, onChunk, { agent = false } = {}) {
         const reader = body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -17,9 +17,10 @@ const ChatStream = (() => {
                     let chunk;
                     try { chunk = JSON.parse(line); }
                     catch { throw new Error('Invalid JSON in the model response stream.'); }
-                    if (chunk.error) throw new Error(chunk.error.message || String(chunk.error));
+                    // Agent tool errors are recoverable events in a longer stream.
+                    if (!agent && chunk.error) throw new Error(chunk.error.message || String(chunk.error));
                     onChunk(chunk);
-                    if (chunk.done === true) return chunk;
+                    if (agent ? chunk.type === 'done' : chunk.done === true) return chunk;
                 }
                 if (done) throw new Error('The model stream ended before the reply was complete.');
             }
