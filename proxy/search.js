@@ -55,6 +55,7 @@ async function fetchPageViaJina(url, maxChars = 4000, signal) {
     const timeout = setTimeout(() => controller.abort(), 10000); // 10s max
     try {
         const resp = await fetch(`https://r.jina.ai/${url}`, {
+            ...(signal && { redirect: 'error' }),
             headers: { 'Accept': 'text/plain', 'X-No-Cache': 'true' },
             signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
         });
@@ -132,6 +133,7 @@ async function fetchTavilyResults(query, { topic, time_range, signal } = {}) {
     if (time_range) body.time_range = time_range;
     console.log(`[Search] Tavily request: topic=${topic || 'general'}, time_range=${time_range || 'none'}, depth=${body.search_depth}, query="${enrichedQuery.slice(0, 100)}"`);
     const resp = await fetch('https://api.tavily.com/search', {
+        ...(signal && { redirect: 'error' }),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -141,7 +143,7 @@ async function fetchTavilyResults(query, { topic, time_range, signal } = {}) {
     return resp.json();
 }
 
-async function fetchExaResearch(query) {
+async function fetchExaResearch(query, signal) {
     const apiKey = process.env.EXA_API_KEY;
     if (!apiKey || apiKey === 'your_exa_api_key_here') {
         console.warn('[Research] EXA_API_KEY not set in .env — skipping deep research');
@@ -149,7 +151,8 @@ async function fetchExaResearch(query) {
     }
     console.log(`[Research] Querying Exa for: "${query.slice(0, 100)}"`);
     const resp = await fetch('https://api.exa.ai/search', {
-        signal: AbortSignal.timeout(20000),
+        ...(signal && { redirect: 'error' }),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
         method: 'POST',
         headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({

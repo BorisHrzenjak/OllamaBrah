@@ -432,10 +432,36 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     agentWorkspaceButton?.addEventListener('click', async () => {
         const picked = await window.electronAPI?.workspace?.pickFolder?.();
-        if (picked) await setAgentWorkspaceRoot(picked);
+        if (picked) {
+            await setAgentWorkspaceRoot(picked);
+            await refreshNativeAccess();
+        }
     });
 
-    loadAgentWorkspacePreference();
+    const nativeAccess = document.getElementById('nativeAccess');
+    const nativeUndo = document.getElementById('nativeUndo');
+    async function refreshNativeAccess(action) {
+        try {
+            const state = await window.electronAPI?.workspace?.native?.(action);
+            if (!state) return;
+            nativeAccess.hidden = nativeUndo.hidden = false;
+            nativeAccess.value = state.preset;
+            agentWorkspaceRoot = state.workspace;
+            renderAgentWorkspace();
+            if (state.extra.length) {
+                agentWorkspacePathEl.textContent += ' (+' + state.extra.length + ')';
+                agentWorkspacePathEl.title = ['@1/ ' + state.workspace, ...state.extra.map((g, i) =>
+                    '@' + (i + 2) + '/ ' + g.path + (g.readOnly ? ' (read only)' : ' (writable)'))].join('\n');
+            }
+            if (state.message) alert(state.message);
+        } catch (error) {
+            alert(error.message);
+            if (action) await refreshNativeAccess();
+        }
+    }
+    nativeAccess?.addEventListener('change', () => refreshNativeAccess(nativeAccess.value));
+    nativeUndo?.addEventListener('click', () => refreshNativeAccess('undo'));
+    loadAgentWorkspacePreference().then(() => refreshNativeAccess());
 
     function getActiveResearchMode() {
         if (chatWorkflowMode === 'agent') return agentResearchMode;
@@ -896,6 +922,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const FILE_EDIT_TOOL_NAMES = new Set([
         'write_file',
+        'edit_file',
+        'manage_files',
         'writeFile',
         'replaceInFile',
         'applyPatch',

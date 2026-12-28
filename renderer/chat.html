@@ -6185,6 +6185,15 @@ body {
                             <span id="agentWorkspaceLabel">Workspace</span>
                             <span id="agentWorkspacePath">No workspace selected</span>
                         </div>
+                        <select id="nativeAccess" class="agent-workspace-btn" aria-label="Native folder access" hidden>
+                            <option value="ask">Ask before changes</option>
+                            <option value="read">Read only</option>
+                            <option value="trusted">Trusted workspace</option>
+                            <option value="add-read">Add read-only folder…</option>
+                            <option value="add-write">Add writable folder…</option>
+                            <option value="clear">Clear folders</option>
+                        </select>
+                        <button id="nativeUndo" class="agent-workspace-btn" hidden>Undo last</button>
                         <button id="agentWorkspaceButton" class="agent-workspace-btn" title="Select workspace folder">Select Folder</button>
                     </div>
                 </div>

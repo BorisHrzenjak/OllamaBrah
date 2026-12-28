@@ -11,12 +11,28 @@ const { app } = require('electron');
 
 const root = path.resolve(__dirname, '..', process.argv.includes('--packaged') ? 'dist/win-unpacked/resources/app.asar' : '.');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
-const native = process.argv.includes('--native') || process.argv.includes('--review-native');
-const review = process.argv.includes('--review-baseline') || process.argv.includes('--review-native');
+const filesMode = process.argv.includes('--files') || process.argv.includes('--review-files');
+const native = filesMode || process.argv.includes('--native') || process.argv.includes('--review-native');
+const review = process.argv.includes('--review-baseline') || process.argv.includes('--review-native') || process.argv.includes('--review-files');
 const baseline = native || review || process.argv.includes('--baseline');
 const samples = path.join(home, 'samples');
 const workspace = baseline && require('./baseline/fixtures').seed(samples);
 const tasks = baseline && require('./baseline/cases').tasks;
+const fileTasks = {
+    batch: ['Create archive, copy notes.md there and move inbox/a.txt there.', 'manage_files', { items: [
+        { operation: 'mkdir', path: 'archive' },
+        { operation: 'copy', path: 'notes.md', destination: 'archive/notes.md' },
+        { operation: 'move', path: 'inbox/a.txt', destination: 'archive/a.txt' },
+    ] }, '"completed":3', 'Batch complete. Deny the next edit, then click Undo last.'],
+    reject: ['Replace pending with ready in status.txt. Please deny this edit.', 'edit_file',
+        { path: 'status.txt', operation: 'replace', search: 'pending', content: 'ready' },
+        'User denied', 'Edit denied. Click Undo last to restore the batch and confirm Undo.'],
+    conflict: ['Append a line to log.txt. The test will then make a later edit. Click Undo last again to check the conflict.',
+        'edit_file', { path: 'log.txt', operation: 'append', content: '\nAgent edit' },
+        '"saved":"log.txt"', 'Agent edit saved. Click Undo last and confirm Undo. Expect a conflict.'],
+    provider: ['Search for museum prices without configured keys.', 'web_search', { query: 'Museum prices' },
+        'No Tavily or Exa', 'Search unavailable. No Tavily or Exa key is configured.'],
+};
 const model = 'qwen3:qa';
 const key = 'ollamaBroChat_v2_' + encodeURIComponent(model);
 const proxy = 'http://127.0.0.1:3456';
@@ -44,6 +60,15 @@ const backend = http.createServer(async (req, res) => {
     for await (const chunk of req) data += chunk;
     requests.push(JSON.parse(data));
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    if (filesMode && fileTasks[mode]) {
+        const [, name, args, expected, answer] = fileTasks[mode];
+        // A rejected, unavailable tool can be followed by the final-answer hint.
+        const last = requests.at(-1).messages.findLast(m => m.role === 'tool');
+        if (last) return json({ message: {
+            content: last.content.includes(expected) ? answer : 'Unexpected tool result.',
+        }, done: true });
+        return json({ message: { tool_calls: [{ function: { name, arguments: args } }] }, done: true });
+    }
     if (mode === 'stall') {
         res.on('close', () => disconnected++);
         return;
@@ -105,10 +130,67 @@ async function exercise(wc) {
         await click('agentWorkflowButton');
         await until(async () => await js(el('agentWorkspacePath') + '.textContent') === workspace, 'test workspace');
         console.log('Inspect this folder before closing OllamaBrah', workspace);
+        if (filesMode) {
+            if (!review) require('electron').dialog.showMessageBox = async (_window, options) => {
+                assert.equal(options.buttons[1], 'Undo');
+                return { response: 1 };
+            };
+            await js('window.undoMessages=[]; const originalAlert=window.alert; window.alert=m=>{window.undoMessages.push(m);' +
+                (review ? 'originalAlert(m);' : '') + '}; void 0');
+            async function undoLast(expected) {
+                const count = await js('window.undoMessages.length');
+                console.log('Click Undo last and confirm Undo. Expect', expected);
+                if (!review) await click('nativeUndo');
+                if (review) while (await js('window.undoMessages.length') === count) await sleep(200);
+                await until(async () => await js('window.undoMessages.length') > count, 'undo confirmation');
+                assert.match(await js('window.undoMessages.at(-1)'), expected);
+            }
+            const log = path.join(workspace, 'log.txt');
+            for (const [id, [prompt, , , , answer]] of Object.entries(fileTasks)) {
+                mode = id;
+                const count = requests.length;
+                await js(el('messageInput') + '.value=' + JSON.stringify(prompt) + ';' + el('sendButton') + '.click()');
+                await until(() => requests.length > count, id);
+                if (id !== 'provider') {
+                    const label = id === 'reject' ? 'Deny' : 'Allow once';
+                    const button = "Array.from(document.querySelectorAll('.agent-perm-buttons button:not(:disabled)'))" +
+                        ".find(b => b.textContent === " + JSON.stringify(label) + ")";
+                    await until(() => js('!!' + button), label);
+                    const preview = await js("Array.from(document.querySelectorAll('.agent-perm-args')).at(-1).textContent");
+                    assert.match(preview, id === 'batch' ? /mkdir .*archive[\s\S]+copy .*notes\.md[\s\S]+move .*a\.txt/ : /diff:/);
+                    console.log('Choose', label, 'for', id);
+                    if (review) while (await js('!!' + button)) await sleep(200);
+                    else await js(button + '.click()');
+                }
+                await until(ready, id + ' complete');
+                assert.equal((await conversation()).messages.at(-1).content, answer);
+                assert.equal(requests.length, count + 2);
+                if (id === 'batch') {
+                    assert.equal(fs.readFileSync(path.join(workspace, 'archive', 'a.txt'), 'utf8'), 'alpha\n');
+                    assert(!fs.existsSync(path.join(workspace, 'inbox', 'a.txt')));
+                    assert.equal(fs.readFileSync(path.join(workspace, 'archive', 'notes.md'), 'utf8'), 'Project Orion\nOwner Ada\nDue 14 May\n');
+                } else if (id === 'reject') {
+                    assert.equal(fs.readFileSync(path.join(workspace, 'status.txt'), 'utf8'), 'stage=pending\nowner=Ada\n');
+                    await undoLast(/undone/);
+                    assert.deepEqual(snapshot(samples), before);
+                } else if (id === 'conflict') {
+                    assert.equal(fs.readFileSync(log, 'utf8'), 'start\nAgent edit');
+                    fs.writeFileSync(log, 'Later edit');
+                    await undoLast(/Conflict/);
+                    assert.equal(fs.readFileSync(log, 'utf8'), 'Later edit');
+                } else {
+                    assert(!requests.at(-2).tools.some(t => t.function.name === 'web_search'));
+                    assert.deepEqual(snapshot(samples), { ...before, 'workspace/log.txt': Buffer.from('Later edit') });
+                }
+                console.log('PASS files', id);
+            }
+            return;
+        }
         if (native) {
             await send(tasks.answer[0], 'answer');
             assert.equal((await conversation()).messages.at(-1).content, '42');
-            assert.deepEqual(requests.at(-1).tools.map(t => t.function.name), ['list_files', 'read_file', 'write_file']);
+            assert.deepEqual(requests.at(-1).tools.map(t => t.function.name),
+                ['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'manage_files']);
             console.log('PASS native direct answer');
         }
         for (const id of native ? ['summary', 'create', 'deny'] : ['create', 'deny']) {
@@ -266,7 +348,9 @@ app.once('browser-window-created', (_, win) => {
         if (level >= 3 && message.startsWith('Uncaught')) fail(new Error(message));
     });
     wc.once('did-finish-load', () => exercise(wc).then(() => {
-        if (review) return console.log('Compare the two results with the folder, then close OllamaBrah.');
+        if (review) return console.log(filesMode
+            ? 'Check that log.txt contains Later edit and the other inputs are unchanged, then close OllamaBrah.'
+            : 'Compare the two results with the folder, then close OllamaBrah.');
         console.log('PASS Electron integration');
         backend.close();
         app.quit();
@@ -287,7 +371,7 @@ probe.listen(3456, '127.0.0.1', () => probe.close(() => backend.listen(0, '127.0
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
         ...(baseline && { agentWorkspaceRoot: workspace }),
         lastUsedOllamaModel: model, ollamaApiBaseUrl: url, memoryAutoExtract: true, memoryEnabled: false,
-        updateNotificationsEnabled: false, agentResearchMode: 'off', agentMemoryMode: 'off', agentSkillsMode: 'manual'
+        updateNotificationsEnabled: false, agentResearchMode: filesMode ? 'web' : 'off', agentMemoryMode: 'off', agentSkillsMode: 'manual'
     }));
     if (baseline) require('dotenv').config = () => ({ parsed: {} });
     require(path.join(root, 'proxy/stt')).setWhisperStatus('disabled');

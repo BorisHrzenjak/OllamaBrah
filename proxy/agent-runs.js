@@ -33,6 +33,7 @@ function createRun(body = {}) {
     if (native) {
         body = {
             ...body, autoResumeOnRestart: false, yoloMode: false,
+            nativeAccess: require('./agent/files').captureAccess(body),
             maxComputeSteps: Math.min(20, Math.max(1, parseInt(body.maxComputeSteps, 10) || 20)),
             sessionPermissionGrants: [], approvedPlans: [], permissionDecisions: [], filesTouched: [],
             stepsCompleted: 0, lastStep: 0, resumeCount: 0,

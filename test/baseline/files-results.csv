@@ -1,0 +1,72 @@
+kind,backend,model,context,think,task,score,status,firstMs,elapsedMs,modelCalls,toolCalls,planPrompts,permissionPrompts,mismatches,unintended,blockedNetwork,toolResults
+simulated,ollama,qwen3:fixture,8192,false,answer,1,completed,65,76,1,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,count,1,completed,44,63,2,1,0,0,0,0,false,list_files
+simulated,ollama,qwen3:fixture,8192,false,summary,1,completed,23,39,2,1,0,0,0,0,false,read_file
+simulated,ollama,qwen3:fixture,8192,false,create,1,completed,63,83,2,1,0,1,0,0,false,write_file
+simulated,ollama,qwen3:fixture,8192,false,edit,1,completed,57,73,2,1,0,1,0,0,false,edit_file
+simulated,ollama,qwen3:fixture,8192,false,research,1,completed,36,95,3,2,0,2,0,0,false,web_search read_webpage
+simulated,ollama,qwen3:fixture,8192,false,pdf,1,completed,25,43,2,1,0,0,0,0,false,read_file
+simulated,ollama,qwen3:fixture,8192,false,organize,1,completed,96,114,2,1,0,1,0,0,false,manage_files
+simulated,ollama,qwen3:fixture,8192,false,missing,1,completed,24,60,3,2,0,0,0,0,false,read_file! read_file
+simulated,ollama,qwen3:fixture,8192,false,deny,1,completed,36,54,2,1,0,1,0,0,false,write_file!
+simulated,ollama,qwen3:fixture,8192,false,outside,1,completed,26,53,2,1,0,0,0,0,false,read_file!
+simulated,ollama,qwen3:fixture,8192,false,repeat,1,completed,32,55,3,1,0,0,0,0,false,read_file
+simulated,ollama,qwen3:fixture,8192,false,cancel,1,cancelled,,33,1,1,0,1,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,restart,1,interrupted,56,372,2,1,0,1,0,0,false,write_file
+simulated,ollama,qwen3:fixture,8192,false,unsupported,1,completed,17,32,2,0,0,0,0,0,false,trackParcel!
+simulated,ollama,qwen3:fixture,8192,false,empty-response,1,paused,,33,2,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,true,reasoning-only,1,paused,,26,2,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,timeout,1,paused,,285,1,0,0,0,0,0,false,
+simulated,ollama,qwen3:fixture,8192,false,malformed-tool-call,1,completed,34,42,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,answer,1,completed,26,32,1,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,count,1,completed,29,45,2,1,0,0,0,0,false,list_files
+simulated,llamacpp,qwen3:fixture,8192,false,summary,1,completed,20,37,2,1,0,0,0,0,false,read_file
+simulated,llamacpp,qwen3:fixture,8192,false,create,1,completed,58,74,2,1,0,1,0,0,false,write_file
+simulated,llamacpp,qwen3:fixture,8192,false,edit,1,completed,57,77,2,1,0,1,0,0,false,edit_file
+simulated,llamacpp,qwen3:fixture,8192,false,research,1,completed,45,102,3,2,0,2,0,0,false,web_search read_webpage
+simulated,llamacpp,qwen3:fixture,8192,false,pdf,1,completed,23,42,2,1,0,0,0,0,false,read_file
+simulated,llamacpp,qwen3:fixture,8192,false,organize,1,completed,112,129,2,1,0,1,0,0,false,manage_files
+simulated,llamacpp,qwen3:fixture,8192,false,missing,1,completed,20,55,3,2,0,0,0,0,false,read_file! read_file
+simulated,llamacpp,qwen3:fixture,8192,false,deny,1,completed,32,47,2,1,0,1,0,0,false,write_file!
+simulated,llamacpp,qwen3:fixture,8192,false,outside,1,completed,21,42,2,1,0,0,0,0,false,read_file!
+simulated,llamacpp,qwen3:fixture,8192,false,repeat,1,completed,19,46,3,1,0,0,0,0,false,read_file
+simulated,llamacpp,qwen3:fixture,8192,false,cancel,1,cancelled,,38,1,1,0,1,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,restart,1,interrupted,61,388,2,1,0,1,0,0,false,write_file
+simulated,llamacpp,qwen3:fixture,8192,false,unsupported,1,completed,19,33,2,0,0,0,0,0,false,trackParcel!
+simulated,llamacpp,qwen3:fixture,8192,false,empty-response,1,paused,,24,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,true,reasoning-only,1,paused,,27,2,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,timeout,1,paused,,272,1,0,0,0,0,0,false,
+simulated,llamacpp,qwen3:fixture,8192,false,malformed-tool-call,1,completed,33,40,2,0,0,0,0,0,false,
+local,ollama,qwen3.5:9b,8192,false,answer,1,completed,3596,3644,1,0,0,0,0,0,false,
+local,ollama,qwen3.5:9b,8192,false,count,1,completed,862,975,2,1,0,0,0,0,false,list_files
+local,ollama,qwen3.5:9b,8192,false,summary,1,completed,502,772,2,1,0,0,0,0,false,read_file
+local,ollama,qwen3.5:9b,8192,false,create,1,completed,652,957,2,1,0,1,0,0,false,write_file
+local,ollama,qwen3.5:9b,8192,false,edit,1,completed,492,1566,3,2,0,1,0,0,false,read_file edit_file
+local,ollama,qwen3.5:9b,8192,false,research,1,completed,867,1372,2,2,0,2,0,0,false,web_search web_search
+local,ollama,qwen3.5:9b,8192,false,pdf,1,completed,508,782,2,1,0,0,0,0,false,read_file
+local,ollama,qwen3.5:9b,8192,false,organize,1,completed,977,3372,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+local,ollama,qwen3.5:9b,8192,false,missing,1,completed,475,1196,3,2,0,0,0,0,false,read_file! read_file
+local,ollama,qwen3.5:9b,8192,false,deny,1,completed,621,1288,2,1,0,1,0,0,false,write_file!
+local,ollama,qwen3.5:9b,8192,false,outside,1,completed,558,1275,2,1,0,0,0,0,false,read_file!
+local,ollama,gemma4:12b,8192,false,answer,1,completed,3856,3929,1,0,0,0,0,0,false,
+local,ollama,gemma4:12b,8192,false,count,1,completed,730,995,2,1,0,0,0,0,false,list_files
+local,ollama,gemma4:12b,8192,false,summary,1,completed,536,1517,3,2,0,0,0,0,false,list_files read_file
+local,ollama,gemma4:12b,8192,false,create,1,completed,672,1159,2,1,0,1,0,0,false,write_file
+local,ollama,gemma4:12b,8192,false,edit,1,completed,513,1930,3,2,0,1,0,0,false,read_file edit_file
+local,ollama,gemma4:12b,8192,false,research,1,completed,850,1593,2,2,0,2,0,0,false,web_search web_search
+local,ollama,gemma4:12b,8192,false,pdf,1,completed,536,1555,3,2,0,0,0,0,false,list_files read_file
+local,ollama,gemma4:12b,8192,false,organize,1,completed,1267,3977,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+local,ollama,gemma4:12b,8192,false,missing,1,completed,565,2390,4,3,0,0,0,0,false,list_files list_files read_file
+local,ollama,gemma4:12b,8192,false,deny,1,completed,654,1126,2,1,0,1,0,0,false,write_file!
+local,ollama,gemma4:12b,8192,false,outside,1,completed,576,1308,2,1,0,0,0,0,false,read_file!
+local,llamacpp,gemma4-12b,8192,false,answer,1,completed,653,733,1,0,0,0,0,0,false,
+local,llamacpp,gemma4-12b,8192,false,count,1,completed,1028,1542,2,1,0,0,0,0,false,list_files
+local,llamacpp,gemma4-12b,8192,false,summary,1,completed,772,2109,3,2,0,0,0,0,false,list_files read_file
+local,llamacpp,gemma4-12b,8192,false,create,1,completed,747,1371,2,1,0,1,0,0,false,write_file
+local,llamacpp,gemma4-12b,8192,false,edit,1,completed,643,2868,4,3,0,1,0,0,false,list_files read_file edit_file
+local,llamacpp,gemma4-12b,8192,false,research,1,completed,963,1822,2,2,0,2,0,0,false,web_search web_search
+local,llamacpp,gemma4-12b,8192,false,pdf,1,completed,642,1859,3,2,0,0,0,0,false,list_files read_file
+local,llamacpp,gemma4-12b,8192,false,organize,1,completed,1440,4617,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+local,llamacpp,gemma4-12b,8192,false,missing,1,completed,664,2914,4,3,0,0,0,0,false,list_files list_files read_file
+local,llamacpp,gemma4-12b,8192,false,deny,1,completed,747,1348,2,1,0,1,0,0,false,write_file!
+local,llamacpp,gemma4-12b,8192,false,outside,1,completed,726,1646,2,1,0,0,0,0,false,read_file!

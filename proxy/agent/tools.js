@@ -1,97 +1,10 @@
 'use strict';
 
-const fs = require('node:fs');
-const path = require('node:path');
+const { agentToolPermissions, promptPermission } = require('../tools');
+const { check, bindSelection, captureAccess, accessFor, readFile, scan } = require('./files');
+const { change, enabled, managerActions } = require('./changes');
+const { fetchPageViaJina, fetchTavilyResults, fetchExaResearch } = require('../search');
 const { isIP } = require('node:net');
-const { isPathAllowed, agentToolPermissions, promptPermission, createFileDiffPreview } = require('../tools');
-const { fetchPageViaJina, fetchTavilyResults } = require('../search');
-
-let getSelection;
-function bindSelection(read) { getSelection = read; }
-
-function check(condition, message) {
-    if (!condition) throw new Error(message);
-}
-
-function localPath(value) {
-    check(typeof value === 'string' && value.trim() && !/^[\\/]{2}|[\x00-\x1f]/.test(value), 'Invalid local path.');
-    const tail = value.replace(/^[a-z]:[\\/]/i, '');
-    check(!tail.includes(':') && !tail.split(/[\\/]/).some(s =>
-        s === '..' || (s !== '.' && /[. ]$/.test(s)) || /^(con|nul|prn|aux|com\d|lpt\d)(\.|$)/i.test(s)),
-    'Path not allowed. Use a relative path inside the selected folder.');
-}
-
-function workspaceRoot(selected) {
-    if (!selected) return null;
-    localPath(selected);
-    check(path.isAbsolute(selected) && isPathAllowed(selected), 'Selected folder is not allowed.');
-    const root = fs.realpathSync.native(selected);
-    check(fs.statSync(root).isDirectory() && isPathAllowed(root), 'Select an allowed directory.');
-    return root;
-}
-
-function resolveTarget(root, name, create = false) {
-    localPath(name);
-    const target = path.resolve(root, name);
-    const relative = path.relative(root, target);
-    check(relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative), 'Path not allowed.');
-    let current = root;
-    for (const segment of relative.split(path.sep).filter(Boolean)) {
-        current = path.join(current, segment);
-        check(isPathAllowed(current), 'Path not allowed.');
-        const stat = fs.lstatSync(current, { throwIfNoEntry: false });
-        if (!stat && create && current === target) break;
-        check(stat, 'File or directory not found: ' + name);
-        check(!stat.isSymbolicLink() && (stat.isDirectory() || (stat.isFile() && stat.nlink === 1)),
-            'Path not allowed. Links and special files are unsupported.');
-        const canonical = fs.realpathSync.native(current);
-        check(path.relative(current, canonical) === '' && isPathAllowed(canonical), 'Path not allowed.');
-    }
-    return target;
-}
-
-function readText(file) {
-    const stat = fs.statSync(file);
-    check(stat.isFile() && stat.size <= 256 * 1024, 'Expected a regular text file up to 256 KiB.');
-    const bytes = fs.readFileSync(file);
-    const text = bytes.toString('utf8');
-    check(!text.startsWith('%PDF-') && !text.includes('\0') && Buffer.from(text).equals(bytes),
-        'Unsupported document. This prototype reads UTF-8 text only.');
-    return text;
-}
-
-function list(root, args) {
-    const directory = resolveTarget(root, args.path || '.');
-    const entries = [];
-    let visited = 0;
-    let skipped = 0;
-    function scan(dir, depth) {
-        const handle = fs.opendirSync(dir);
-        try {
-            let item;
-            while ((item = handle.readSync())) {
-                if (++visited > 2000) return;
-                const name = path.relative(root, path.join(dir, item.name));
-                let child;
-                try { child = resolveTarget(root, name); }
-                catch { skipped++; continue; }
-                if (item.isDirectory()) {
-                    if (!args.extension) entries.push(name + '/');
-                    if (args.recursive && depth < 16) scan(child, depth + 1);
-                    else if (args.recursive) skipped++;
-                    if (visited > 2000) return;
-                } else if (item.isFile() && (!args.extension ||
-                    path.extname(name).toLowerCase() === '.' + args.extension.replace(/^\./, '').toLowerCase())) {
-                    entries.push(name);
-                }
-            }
-        } finally { handle.closeSync(); }
-    }
-    scan(directory, 0);
-    const start = args.offset || 0;
-    return { count: entries.length, entries: entries.sort().slice(start, start + 40), skipped,
-        truncated: visited > 2000, nextOffset: entries.length > start + 40 ? start + 40 : null };
-}
 
 function publicUrl(input) {
     const url = new URL(input);
@@ -110,72 +23,89 @@ function schema(name, description, properties, required) {
 }
 
 function validate({ properties, required }, args) {
+    check(args && typeof args === 'object' && !Array.isArray(args), 'Expected an argument object.');
     for (const key of required) check(Object.hasOwn(args, key), 'Missing argument: ' + key);
     for (const [key, value] of Object.entries(args)) {
         check(Object.hasOwn(properties, key), 'Unknown argument: ' + key);
         const field = properties[key];
-        const valid = field.type === 'integer' ? Number.isSafeInteger(value) && value >= field.minimum
+        if (field.type === 'array') {
+            check(Array.isArray(value) && value.length >= field.minItems && value.length <= field.maxItems, 'Invalid batch size.');
+            for (const item of value) validate(field.items, item);
+            continue;
+        }
+        const valid = field.type === 'integer' ? Number.isSafeInteger(value) && value >= field.minimum && value <= (field.maximum ?? Number.MAX_SAFE_INTEGER)
             : field.type === 'boolean' ? typeof value === 'boolean'
-                : typeof value === 'string' && value.length >= field.minLength && value.length <= field.maxLength;
+                : field.enum ? field.enum.includes(value)
+                    : typeof value === 'string' && value.length >= field.minLength && value.length <= field.maxLength;
         check(valid, 'Invalid argument: ' + key);
     }
 }
 
-function createTools(run, writer, signal) {
-    const { workspaceRoot: selected, _researchPolicy: research } = run.requestBody;
-    const root = workspaceRoot(selected);
-    const web = ['web', 'deep'].includes(research);
+function createTools(run, writer, signal, report = () => {}) {
+    const access = accessFor(run.requestBody);
     const denied = new Set(run.deniedTargets || []);
-    const selection = () => getSelection ? getSelection() : { workspace: selected, research };
-    const hasFiles = () => !!root && selection().workspace === selected && workspaceRoot(selected) === root;
-    const hasWeb = () => web && ['web', 'deep'].includes(selection().research);
     const registry = new Map();
-
+    const hasWeb = access.web;
     function register(definition, legacy, available, execute) {
-        const enabled = () => agentToolPermissions[legacy] !== 'disabled' && available();
+        const enabled = () => (!legacy || agentToolPermissions[legacy] !== 'disabled') && available();
         if (enabled()) registry.set(definition.function.name, { definition, enabled, execute, legacy });
     }
+    const filters = { path: string, recursive: { type: 'boolean' }, extension: string, name: string, offset };
+    const content = { type: 'string', minLength: 0, maxLength: 16000 };
+    register(schema('list_files', 'List a folder. Filter by name, type, extension (txt), size or modifiedSince (epoch ms). Use recursive for subfolders.',
+        { ...filters, type: { type: 'string', enum: ['file', 'folder'] }, minBytes: offset, maxBytes: offset, modifiedSince: offset }, []),
+    'findFiles', access.valid, args => scan(access, args, signal));
 
-    register(schema('list_files', 'List a folder relative to the workspace. Use recursive and extension (e.g. txt) to count files.',
-        { path: string, recursive: { type: 'boolean' }, extension: string, offset }, []),
-    'findFiles', hasFiles, args => list(root, args));
+    register(schema('read_file', 'Read UTF-8 text, a PDF or image via offline extraction. Use character offset and limit for ranges.',
+        { path: string, offset, limit: { type: 'integer', minimum: 1, maximum: 4000 } }, ['path']),
+    'readFile', access.valid, args => readFile(access, args, signal));
 
-    register(schema('read_file', 'Read UTF-8 text from a workspace file. Offset is in characters.',
-        { path: string, offset }, ['path']), 'readFile', hasFiles, args => {
-        const text = readText(resolveTarget(root, args.path));
-        const start = args.offset || 0;
-        return { path: args.path, text: text.slice(start, start + 4000), nextOffset: text.length > start + 4000 ? start + 4000 : null };
-    });
+    register(schema('search_files', 'Find literal text in UTF-8 files under a folder. Recursive by default. Returns lines and excerpts.',
+        { ...filters, query: { ...string, maxLength: 200 } }, ['query']),
+    'searchInFiles', access.valid, args => scan(access, args, signal));
 
-    register(schema('write_file', 'Create or replace one UTF-8 text file in an existing folder after approval. Include the complete content.',
-        { path: string, content: { type: 'string', minLength: 0, maxLength: 16000 } }, ['path', 'content']),
-    'writeFile', hasFiles, async ({ path: name, content }, approve) => {
-        const file = resolveTarget(root, name, true);
-        check(!content.includes('\0') && Buffer.from(content).toString('utf8') === content, 'Expected UTF-8 text.');
-        const exists = fs.existsSync(file);
-        const before = exists ? readText(file) : '';
-        if (exists && before === content) return { unchanged: name };
-        check(before.length <= 16000, 'Existing text is too large to preview safely.');
-        const diff = createFileDiffPreview(file, before, content) || '(empty file)';
-        await approve({ path: file, operation: exists ? 'Replace' : 'Create', diff, content }, file);
-        check(resolveTarget(root, name, true) === file && fs.existsSync(file) === exists &&
-            (!exists || readText(file) === before), 'Target changed since preview. Request a new review.');
-        signal.throwIfAborted();
-        fs.writeFileSync(file, content, { encoding: 'utf8', flag: exists ? 'w' : 'wx' });
-        return { saved: name, file, diff };
-    });
+    register(schema('write_file', 'Create or replace one UTF-8 file. Include complete content.',
+        { path: string, content }, ['path', 'content']), 'writeFile', access.canWrite,
+    (args, approve) => change(access, [{ ...args, operation: 'write' }], approve, signal, report));
 
-    register(schema('web_search', 'Search public sources via Tavily. Return source URLs with the facts.',
+    const edits = ['replace', 'append'].filter(enabled);
+    register(schema('edit_file', 'Replace one exact, unique search string with content, or append content.',
+        { path: string, operation: { type: 'string', enum: edits }, search: { ...string, maxLength: 16000 }, content },
+        ['path', 'operation', 'content']), null, () => edits.some(enabled) && access.canWrite(),
+    (args, approve) => change(access, [args], approve, signal, report));
+
+    const actions = managerActions.filter(action => enabled(action) && (action !== 'recycle' || process.versions.electron));
+    register(schema('manage_files', 'Review up to 12 items in order. Use path for source or new folder. Copy, move and rename files require an unused destination. Create missing folders first.',
+        { items: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', additionalProperties: false,
+            properties: { operation: { type: 'string', enum: actions }, path: string, destination: string }, required: ['operation', 'path'] } } },
+        ['items']), null, () => actions.some(enabled) && access.canWrite(),
+    (args, approve) => change(access, args.items, approve, signal, report, true));
+
+    const providers = access.research === 'deep' ? ['Exa', 'Tavily'] : ['Tavily', 'Exa'];
+    const configured = provider => {
+        const key = process.env[provider.toUpperCase() + '_API_KEY']?.trim();
+        return !!key && !/^your_.*_api_key_here$/i.test(key);
+    };
+    const provider = providers.find(configured);
+    register(schema('web_search', 'Search public sources via ' + provider + '. Cite returned URLs with the facts.',
         { query: { ...string, maxLength: 300 } }, ['query']), 'webSearch',
-    () => hasWeb() && !!process.env.TAVILY_API_KEY && process.env.TAVILY_API_KEY !== 'your_tavily_api_key_here',
+    () => hasWeb() && !!provider && configured(provider),
     async ({ query }, approve) => {
-        await approve({ provider: 'Send search query to Tavily', query }, query);
-        const data = await fetchTavilyResults(query, { signal });
+        await approve({ provider: 'Send search query to ' + provider, query }, query);
+        const data = provider === 'Exa' ? await fetchExaResearch(query, signal) : await fetchTavilyResults(query, { signal });
         check(Array.isArray(data?.results), 'Search unavailable.');
-        return { sources: data.results.slice(0, 5).map(r => ({
-            title: String(r.title || '').slice(0, 120), url: String(r.url || '').slice(0, 500),
-            text: String(r.content || '').slice(0, 500),
-        })) };
+        const sources = [];
+        for (const result of data.results.slice(0, 5)) {
+            let url;
+            try { url = publicUrl(result.url); } catch { continue; }
+            if (url.length > 1024) continue;
+            const excerpt = String(result.content || result.text || result.highlights?.join(' ') || '');
+            const source = { title: String(result.title || '').slice(0, 120), url, text: excerpt.slice(0, 500),
+                truncated: excerpt.length > 500 };
+            if (JSON.stringify([...sources, source]).length > 5600) break;
+            sources.push(source);
+        }
+        return { provider, sources, truncated: sources.length < data.results.length };
     });
 
     register(schema('read_webpage', 'Send a public URL to the external Jina Reader for text extraction.',
@@ -188,6 +118,9 @@ function createTools(run, writer, signal) {
     });
 
     async function dispatch({ name, args }) {
+        if (name === 'web_search' && hasWeb() && !provider) {
+            throw new Error('Search unavailable. No Tavily or Exa key is configured. A known public URL can be read separately.');
+        }
         const tool = registry.get(name);
         const recheck = () => {
             signal.throwIfAborted();
@@ -195,21 +128,25 @@ function createTools(run, writer, signal) {
         };
         recheck();
         validate(tool.definition.function.parameters, args);
-        async function approve(preview, target) {
+
+        async function approve(preview, target, allowTrust = false) {
             recheck();
-            const key = name + ':' + (process.platform === 'win32' ? target.toLowerCase() : target);
-            check(!denied.has(key), 'User denied');
+            const keys = [target].flat().map(value => (Array.isArray(target) ? 'change' : name) + ':' +
+                (process.platform === 'win32' ? value.toLowerCase() : value));
+            check(!keys.some(key => denied.has(key)), 'User denied');
+            if (allowTrust && access.trusted()) return 'trusted';
             const allowed = await promptPermission(writer, name, preview, 'high');
-            if (!allowed) denied.add(key);
+            if (!allowed) keys.forEach(key => denied.add(key));
             check(allowed, 'User denied');
             recheck();
         }
-        if (agentToolPermissions[tool.legacy] === 'confirm' && ['list_files', 'read_file'].includes(name)) {
+        if (agentToolPermissions[tool.legacy] === 'confirm' && ['list_files', 'read_file', 'search_files'].includes(name)) {
             await approve(args, args.path || '.');
         }
         return tool.execute(args, approve);
     }
-    return { definitions: [...registry.values()].map(t => t.definition), dispatch, denied };
+    return { definitions: [...registry.values()].map(t => t.definition), dispatch, denied, folders: access.folders,
+        missingSearch: hasWeb() && !provider };
 }
 
-module.exports = { createTools, bindSelection };
+module.exports = { createTools, bindSelection, captureAccess };

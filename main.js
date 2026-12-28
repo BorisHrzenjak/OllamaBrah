@@ -343,6 +343,18 @@ function prepareProxyEnvironment() {
     process.env.OLLAMA_BRAH_SOURCE_HASH = expected.sourceHash || '';
 }
 
+// Extra grants and trusted mode last only for this desktop session.
+let extraFolders = [];
+let filePreset = 'ask';
+function desktopSelection() {
+    return {
+        workspace: store.get('agentWorkspaceRoot', null),
+        research: store.get('agentResearchMode', 'auto'),
+        extra: extraFolders,
+        preset: filePreset,
+    };
+}
+
 async function startProxy() {
     prepareProxyEnvironment();
 
@@ -360,10 +372,7 @@ async function startProxy() {
         delete require.cache[require.resolve('./proxy/server.js')];
         require('./proxy/server.js');
         // Read the current desktop selection even on resume. Load after proxy environment setup.
-        require('./proxy/agent/tools').bindSelection(() => ({
-            workspace: store.get('agentWorkspaceRoot', null),
-            research: store.get('agentResearchMode', 'auto'),
-        }));
+        require('./proxy/agent/files').bindSelection(desktopSelection);
         const buildInfo = await waitForMatchingProxy();
         proxyStartupError = null;
         console.log(`[main] Proxy server started (${buildInfo.appVersion}, ${buildInfo.sourceHash || 'no-hash'})`);
@@ -528,7 +537,13 @@ function registerIpcHandlers() {
         const val = store.get(key);
         return val !== undefined ? val : def;
     });
-    ipcMain.handle('store:set', (_e, key, val) => { store.set(key, val); });
+    ipcMain.handle('store:set', (_e, key, val) => {
+        if (key === 'agentWorkspaceRoot') {
+            extraFolders = [];
+            filePreset = 'ask';
+        }
+        store.set(key, val);
+    });
     ipcMain.handle('store:delete', (_e, key) => { store.delete(key); });
     ipcMain.handle('store:getAll', () => store.store);
 
@@ -692,6 +707,58 @@ function registerIpcHandlers() {
     ipcMain.handle('workspace:pickFolder', async () => {
         const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
         return result.canceled ? null : result.filePaths[0];
+    });
+
+    ipcMain.handle('workspace:native', async (_event, action) => {
+        if (process.env.OLLAMABRAH_AGENT !== 'native') return null;
+        const { workspace } = desktopSelection();
+        const { accessFor, captureAccess, workspaceRoot } = require('./proxy/agent/files');
+        let message = '';
+        if (action === 'clear') {
+            extraFolders = [];
+            filePreset = 'ask';
+            store.set('agentWorkspaceRoot', null);
+        } else if (action === 'add-read' || action === 'add-write') {
+            if (!workspace || extraFolders.length >= 7) throw new Error('Select a primary folder first. Limit 8 folders.');
+            const readOnly = action === 'add-read';
+            const result = await dialog.showOpenDialog(win, {
+                title: readOnly ? 'Add read-only folder' : 'Add writable folder', properties: ['openDirectory'],
+            });
+            if (!result.canceled && desktopSelection().workspace === workspace) {
+                const folder = workspaceRoot(result.filePaths[0]);
+                if ([workspace, ...extraFolders.map(f => f.path)].some(p => path.relative(p, folder) === '')) {
+                    throw new Error('Folder already selected.');
+                }
+                extraFolders = [...extraFolders, { path: folder, readOnly }];
+                if (filePreset === 'trusted') filePreset = 'ask';
+            }
+        } else if (action === 'read' || action === 'ask') {
+            filePreset = action;
+        } else if (action === 'trusted' && workspace) {
+            const result = await dialog.showMessageBox(win, {
+                type: 'warning', buttons: ['Cancel', 'Trust folders'], defaultId: 0, cancelId: 0,
+                message: 'Allow changes without asking in these writable folders for this session?',
+                detail: [workspace, ...extraFolders.filter(f => !f.readOnly).map(f => f.path)].join('\n') +
+                    '\nRecycling and outbound web requests still require approval.',
+            });
+            if (result.response === 1 && desktopSelection().workspace === workspace) filePreset = 'trusted';
+        } else if (action === 'undo') {
+            const { latestUndo, undo } = require('./proxy/agent/changes');
+            const preview = latestUndo(workspace);
+            if (!preview) message = 'No recent changes to undo.';
+            else {
+                const choice = await dialog.showMessageBox(win, {
+                    type: 'question', buttons: ['Cancel', 'Undo'], defaultId: 0, cancelId: 0,
+                    message: 'Undo these changes? New files will be removed. Later edits will be preserved.',
+                    detail: preview.actions.join('\n'),
+                });
+                if (choice.response === 1) {
+                    const access = accessFor({ nativeAccess: captureAccess({ workspaceRoot: workspace }) });
+                    message = undo(access, preview).map(r => r.action + ' — ' + (r.error || r.status)).join('\n');
+                }
+            }
+        }
+        return { ...desktopSelection(), message };
     });
 }
 

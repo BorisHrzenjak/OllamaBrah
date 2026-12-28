@@ -41,12 +41,12 @@ async function getLiteParseModule() {
     return liteParseModulePromise;
 }
 
-async function getLiteParseInstance({ ocrLanguage = DEFAULT_OCR_LANGUAGE, maxPages = DEFAULT_MAX_PAGES } = {}) {
-    const cacheKey = `${ocrLanguage}:${maxPages}`;
+async function getLiteParseInstance({ ocrLanguage = DEFAULT_OCR_LANGUAGE, maxPages = DEFAULT_MAX_PAGES, offline = false } = {}) {
+    const cacheKey = `${ocrLanguage}:${maxPages}:${offline}`;
     if (!liteParseInstancePromises.has(cacheKey)) {
         liteParseInstancePromises.set(cacheKey, getLiteParseModule().then(({ LiteParse }) => new LiteParse({
             outputFormat: 'json',
-            ocrEnabled: true,
+            ocrEnabled: !offline,
             ocrLanguage,
             dpi: DEFAULT_DPI,
             maxPages,
@@ -104,9 +104,11 @@ async function parseWithLiteParse(buffer, { fileName, ocrLanguage, maxPages, sou
     };
 }
 
-async function parseWithPdfParse(buffer, { fileName, source, reason }) {
+async function parseWithPdfParse(buffer, { fileName, source, reason, maxPages = 0 }) {
     const startedAt = now();
-    const result = await pdfParse(clonePdfBuffer(buffer), { max: 0 });
+    // pdf-parse may read the entire backing store of a pooled Node Buffer.
+    // Give it an exact, zero-offset copy so cross-reference offsets stay valid.
+    const result = await pdfParse(new Uint8Array(buffer), { max: maxPages });
     const text = String(result && result.text ? result.text : '');
     const pageCount = result && result.numpages ? result.numpages : null;
     const elapsedMs = now() - startedAt;
@@ -124,14 +126,22 @@ async function parseWithPdfParse(buffer, { fileName, source, reason }) {
         text,
         pageCount,
         parser: 'pdf-parse-fallback',
-        truncated: false,
+        truncated: maxPages > 0 && pageCount > maxPages,
     };
 }
 
-async function createOcrWorker(ocrLanguage) {
+function requireLocalOcr(language) {
+    if (language !== DEFAULT_OCR_LANGUAGE || !fs.existsSync(path.join(OCR_CACHE_DIR, language + '.traineddata'))) {
+        throw new Error('Offline OCR unavailable. English language data is missing from the local cache.');
+    }
+}
+
+async function createOcrWorker(ocrLanguage, offline = false) {
+    if (offline) requireLocalOcr(ocrLanguage);
     return createWorker(ocrLanguage, undefined, {
         cachePath: OCR_CACHE_DIR,
-        gzip: true,
+        gzip: !offline,
+        ...(offline && { langPath: OCR_CACHE_DIR, cacheMethod: 'readOnly', errorHandler: () => {} }),
     });
 }
 
@@ -157,7 +167,7 @@ async function parseImageBuffer(buffer, options = {}) {
     const fileName = options.fileName || 'unknown-image';
     const source = options.source || 'unknown';
     const ocrLanguage = options.ocrLanguage || DEFAULT_OCR_LANGUAGE;
-    const worker = await createOcrWorker(ocrLanguage);
+    const worker = await createOcrWorker(ocrLanguage, options.offline);
 
     try {
         const text = await ocrImageBuffer(worker, clonePdfBuffer(buffer), {
@@ -178,23 +188,26 @@ async function parseImageBuffer(buffer, options = {}) {
     }
 }
 
-async function parseWithScreenshotOcr(buffer, { fileName, ocrLanguage, maxPages, source }) {
+async function parseWithScreenshotOcr(buffer, { fileName, ocrLanguage, maxPages, source, offline, signal, totalPages }) {
     const startedAt = now();
-    const parser = await getLiteParseInstance({ ocrLanguage, maxPages });
+    const parser = await getLiteParseInstance({ ocrLanguage, maxPages, offline });
     const tempPdfPath = createTempPdfPath();
     fs.writeFileSync(tempPdfPath, clonePdfBuffer(buffer));
     let screenshots;
     try {
-        screenshots = await parser.screenshot(tempPdfPath, undefined, true);
+        // LiteParse's screenshot API renders all pages unless given explicit page numbers.
+        const pages = offline ? Array.from({ length: Math.min(totalPages, maxPages) }, (_, i) => i + 1) : undefined;
+        screenshots = await parser.screenshot(tempPdfPath, pages, true);
     } finally {
         try { fs.unlinkSync(tempPdfPath); } catch (_) {}
     }
     const pageCount = Array.isArray(screenshots) ? screenshots.length : 0;
     const pageTexts = [];
-    const worker = await createOcrWorker(ocrLanguage);
+    const worker = await createOcrWorker(ocrLanguage, offline);
 
     try {
         for (const shot of screenshots || []) {
+            signal?.throwIfAborted();
             const pageText = await ocrImageBuffer(worker, shot.imageBuffer, {
                 fileName,
                 source,
@@ -209,7 +222,7 @@ async function parseWithScreenshotOcr(buffer, { fileName, ocrLanguage, maxPages,
 
     const text = pageTexts.filter(Boolean).join('\n\n');
     const elapsedMs = now() - startedAt;
-    const truncated = Boolean(pageCount && maxPages && pageCount === maxPages);
+    const truncated = offline ? pageCount < totalPages : Boolean(pageCount && maxPages && pageCount === maxPages);
 
     logPdfParseEvent('screenshot_ocr_complete', {
         source,
@@ -234,6 +247,18 @@ async function parsePdfBuffer(buffer, options = {}) {
     const source = options.source || 'unknown';
     const ocrLanguage = options.ocrLanguage || DEFAULT_OCR_LANGUAGE;
     const maxPages = Number.isFinite(options.maxPages) ? options.maxPages : DEFAULT_MAX_PAGES;
+    // Agent reads must never initialize an OCR engine that may fetch language data.
+    if (options.offline) {
+        const result = await parseWithPdfParse(buffer, { fileName, source, reason: 'offline', maxPages });
+        if (result.text.trim()) return result;
+        options.signal?.throwIfAborted();
+        requireLocalOcr(ocrLanguage);
+        const ocr = await parseWithScreenshotOcr(buffer, {
+            fileName, source, ocrLanguage, maxPages: Math.min(maxPages, 10), offline: true,
+            totalPages: result.pageCount, signal: options.signal,
+        });
+        return { ...ocr, truncated: result.truncated || ocr.truncated };
+    }
     let liteParseError = null;
 
     try {

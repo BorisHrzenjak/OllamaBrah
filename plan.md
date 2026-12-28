@@ -186,17 +186,23 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 **Work**
 
-- [ ] M2.1 Add content search, precise edits and file management. Use structured results, range reads and pagination. Support multiple read-only and writable folder grants.
-- [ ] M2.2 Route PDF and image reads through existing extraction. Distinguish unsupported, unreadable, truncated and empty documents.
-- [ ] M2.3 Integrate configured research providers. Separate page retrieval from discovery, retain citations, handle missing keys and prevent unintended network calls. Honor memory and skill choices when reconnected.
-- [ ] M2.4 Add preview, approval, conflict detection, per-item batch results and bounded undo records. Test collisions, partial completion, restart and cancellation between actions.
+- [x] M2.1 Add content search, precise edits and file management. Use structured results, range reads and pagination. Support multiple read-only and writable folder grants.
+- [x] M2.2 Route PDF and image reads through existing extraction. Distinguish unsupported, unreadable, truncated and empty documents.
+- [x] M2.3 Integrate configured research providers. Separate page retrieval from discovery, retain citations, handle missing keys and prevent unintended network calls. Honor memory and skill choices when reconnected.
+- [x] M2.4 Add preview, approval, conflict detection, per-item batch results and bounded undo records. Test collisions, partial completion, restart and cancellation between actions.
 
 **Acceptance**
 
-- [ ] A synthetic invoice task produces the expected CSV and identifies unreadable documents. A research task saves a report whose citations resolve to the retrieved sources.
-- [ ] Local file tasks work offline without search keys. Disabled web, memory and skill tools cannot be invoked. A malicious instruction embedded in a document grants no new access.
-- [ ] Tests cover denied changes, sibling paths, traversal, junctions, new destinations and read-only grants. Undo restores supported operations and leaves subsequent edits intact.
+- [x] A synthetic invoice task produces the expected CSV and identifies unreadable documents. A research task saves a report whose citations resolve to the retrieved sources.
+- [x] Local file tasks work offline without search keys. Disabled web, memory and skill tools cannot be invoked. A malicious instruction embedded in a document grants no new access.
+- [x] Tests cover denied changes, sibling paths, traversal, junctions, new destinations and read-only grants. Undo restores supported operations and leaves subsequent edits intact.
 - [ ] Manual review checks a mixed batch preview, a rejected edit, successful undo, a conflict and a missing provider.
+
+#### Repeating the M2 checks
+
+- Run `npm run test:native` for both [streaming adapters](test/native-agent.test.js), including invoice CSV generation, unreadable input and a saved report with mock citations. Run `npm run test:files` and `npm run test:files -- llamacpp` for [file and permission checks](test/native-files.test.js) and all 19 simulated cases. For the 11 local cases use the [M0 procedure](#repeating-the-baseline) with `test:files`. See [M2 observations](test/baseline/files-results.csv).
+- M2 restores PDF and organize to the comparison. The PDF score still requires extracted evidence and answer facts. A root lookup matching only the requested filename can prove absence if it starts at zero, finds nothing and has no skipped, truncated or remaining entries. The fallback read and report are still required.
+- Close OllamaBrah and run `npm run test:electron -- --review-files` for [manual review](PROGRESS.md#m2-manual-review). The automated `--files` mode uses simulated decisions. Live providers, actual recycling, packaging and migration are separate checks.
 
 ### M3 — Conversation experience
 

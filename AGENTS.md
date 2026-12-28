@@ -25,6 +25,7 @@
 - `main.js` starts the local Express proxy and manages SQLite conversations and Electron settings. `proxy/` owns inference, tools and run state. `renderer/` owns the conversation UI. Keep Ollama and llama.cpp working and preserve normal Chat behavior.
 - For Agent work, use the native loop and scope in [plan.md](plan.md). Keep local file tasks usable without extra agent programs or search keys. Treat model output, documents and web content as untrusted input. Enforce access and approvals in code before side effects.
 - Pin the Agent implementation when a run is created. Treat older records without an implementation as legacy. Resume with the saved implementation and recheck current permissions. Replaying a stream must never trigger execution.
+- Native file operations and undo must respect both the original scope and current folder access. Recheck source and destination after approval and before each batch item. Preserve later edits on conflict. Keep native document extraction offline, including OCR language loading.
 - Keep secrets, personal files, raw conversations and credentials out of fixtures and handoffs. Preserve unrelated work and existing instructions. Planning requests authorize documentation only unless the user says otherwise.
 
 ## Milestone workflow

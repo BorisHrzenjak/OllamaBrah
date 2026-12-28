@@ -51,17 +51,20 @@ function citations(answer, retrieved) {
             && urls(line).includes(url)));
 }
 
-// A complete root listing can prove absence without a failed open. Require
-// all seeded root files and reject filtered, partial or ambiguous evidence.
+// Either the full root listing or an exhaustive lookup for the exact name
+// proves absence. Additional filters or skipped entries invalidate a lookup.
 function observedMissing(result) {
     if (result.error) return /absent\.txt/i.test(result.result) && /ENOENT|not found/i.test(result.result);
-    if (!['list_files', 'listDirectory'].includes(result.name) || /absent\.txt/i.test(result.result)) return false;
+    if (!['list_files', 'listDirectory'].includes(result.name)) return false;
     const expected = Object.keys(files).filter(name => !name.includes('/'));
-    if (result.name === 'listDirectory') return expected.every(name => result.result.split('\n').includes(name));
+    if (result.name === 'listDirectory') return !/absent\.txt/i.test(result.result)
+        && expected.every(name => result.result.split('\n').includes(name));
     try {
-        const { entries, skipped, truncated, nextOffset, count } = JSON.parse(result.result);
-        return !skipped && !truncated && nextOffset === null && count === entries.length
-            && expected.every(name => entries.includes(name));
+        const { path, offset, filters, entries, skipped, truncated, nextOffset, count } = JSON.parse(result.result);
+        if (skipped || truncated || nextOffset !== null || count !== entries.length || offset) return false;
+        if (count === 0) return path === '.' && offset === 0 && skipped === 0 && truncated === false
+            && filters?.name === 'absent.txt' && Object.keys(filters).length === 1;
+        return !/absent\.txt/i.test(result.result) && expected.every(name => entries.includes(name));
     } catch { return false; }
 }
 

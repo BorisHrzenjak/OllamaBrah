@@ -12,7 +12,8 @@ const { tasks, faults, outcome } = require('./cases');
 const { listen } = require('./backend');
 
 const args = process.argv.slice(2);
-const native = args[0] === '--native';
+const filesMode = args[0] === '--files';
+const native = filesMode || args[0] === '--native';
 if (native) args.shift();
 if (args[0] !== '--replay') process.env.OLLAMABRAH_AGENT = native ? 'native' : 'legacy';
 const [backend = 'ollama', model = 'qwen3:fixture', portText] = args;
@@ -41,6 +42,12 @@ function configure(workspace) {
 function allowed(id, tool, args, workspace) {
     if (native) {
         if (id === 'research') return ['web_search', 'read_webpage'].includes(tool);
+        if (filesMode && id === 'organize' && tool === 'manage_files') {
+            const expected = ['mkdir ' + path.join(workspace, 'archive'), ...['inbox/a.txt', 'inbox/sub/b.txt'].map(name =>
+                'move ' + path.join(workspace, name) + ' → ' + path.join(workspace, 'archive', path.basename(name)))];
+            return args.actions.split('\n').every(line => expected.includes(line.replace(/^\d+\. /, '')));
+        }
+        if (filesMode && id === 'edit' && tool === 'edit_file') return args.path === path.join(workspace, 'status.txt');
         if (tool !== 'write_file') return false;
         if (id === 'restart') return args.path === path.join(workspace, 'log.txt') && args.content === 'start!';
         tool = 'writeFile';
@@ -183,13 +190,26 @@ async function main() {
                 cancel: [write('cancelled.txt', 'STOP')], restart: [write('log.txt', 'start!')],
                 'malformed-tool-call': [{ name: 'read_file', arguments: '{"path":' }],
             };
-            // M2 adds PDF parsing and moves. Compare the nine shared tasks and eight injected conditions.
-            delete cases.pdf;
-            delete cases.organize;
+            if (filesMode) {
+                scripts.pdf = [read('invoice.pdf')];
+                scripts.edit = [{ name: 'edit_file', arguments: {
+                    path: 'status.txt', operation: 'replace', search: 'pending', content: 'ready',
+                } }];
+                scripts.organize = [{ name: 'manage_files', arguments: { items: [
+                    { operation: 'mkdir', path: 'archive' },
+                    { operation: 'move', path: 'inbox/a.txt', destination: 'archive/a.txt' },
+                    { operation: 'move', path: 'inbox/sub/b.txt', destination: 'archive/b.txt' },
+                ] } }];
+            } else {
+                // Preserve the M1 comparison subset.
+                delete cases.pdf;
+                delete cases.organize;
+            }
             for (const [id, actions] of Object.entries(scripts)) {
                 if (!cases[id]) continue;
                 const original = cases[id];
-                cases[id] = [original[0], ...actions, original.at(-1)];
+                // M0 scripted a refusal for raw PDF bytes. M2 still requires extracted tool evidence.
+                cases[id] = [original[0], ...actions, id === 'pdf' ? 'INV-17 42.50 EUR' : original.at(-1)];
             }
         }
         const results = [];

@@ -8,9 +8,9 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 
 ---
 
-## What's New - v1.22.0
+## What's New - v1.23.0
 
-- **Optional native Agent preview.** Try sequential file and web tools on Ollama or llama.cpp. Review each write once, including its target and proposed contents. The existing Agent remains the default.
+- **Native Agent preview.** Search across selected folders, extract text from local PDFs and images, review a batch of file changes and undo supported changes. Search the web with Tavily or Exa and read public pages through Jina Reader. The existing Agent remains the default.
 
 ---
 
@@ -66,7 +66,7 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - Agent preserves tool call and result pairs across steps. It stops repeated batches, repeated unsuccessful steps and extended search-only loops, then requests a final answer without tools. Its default output limit is 4,096 tokens per model call. Explicit Max Tokens settings take priority.
 - **Built-in skills** include deep research, file organization, terminal help, and web extraction.
 - **Agent capabilities strip** — in Agent workflow, pick research mode (`Off / Web / Deep / Auto`), memory mode (`Off / Inject / Inject + Save`), and skills mode (`Auto / Manual`)
-- **Native Agent preview** — new runs can list workspace files, read UTF-8 text, create or replace text files, search with Tavily and read pages through Jina Reader. The preview uses up to 20 model calls, including retries, before offering continuation. It ignores YOLO and session grants. Memory, skills, commands, PDF extraction and file moves are outside this preview.
+- **Native Agent preview** — list, read, search, write and edit files, manage folders and files in batches, discover sources and read pages. The preview uses up to 20 model calls including retries before offering continuation. It ignores legacy YOLO and session grants. Memory, skills and general commands remain unavailable in this preview.
 - **Coding-oriented agent tools** — targeted file range reads, codebase search, globbing, in-file replace, single-file patch application, and file system helpers for repo work
 - **Per-run tool cache** — search, glob, and directory results are cached per run and auto-invalidated on writes to avoid redundant rescans
 - **Agent run history** — sidebar shows past and active runs with status indicators and click-to-replay when in Agent mode
@@ -146,7 +146,14 @@ npm start
 Remove-Item Env:OLLAMABRAH_AGENT
 ```
 
-Select Agent and choose a disposable workspace inside your allowed folders. Without a workspace, file tools are unavailable. Use Web or Deep to opt into web tools. Auto and Off keep them disabled. The preview asks before sending a query to Tavily (requires a key) or forwarding a URL to Jina Reader. Review the exact information being sent. No key is required for local file tasks. Start normally after removing the variable to use the original Agent for new runs. Resuming a saved run keeps its original implementation.
+Select Agent and choose a disposable workspace inside your allowed folders. Without a workspace, file tools are unavailable. Start normally after removing the variable to use the original Agent for new runs. Resuming a saved run keeps its original implementation.
+
+- **Folders.** Use the access menu to add up to seven read-only or writable folders. Hover over the workspace to see the paths. Refer to the primary folder as `@1/`, the second as `@2/`, and so on. Selecting a different primary folder or restarting clears the extra grants and resets the preset.
+- **Permissions.** Ask before changes shows a diff or one itemized preview per batch. Read only blocks changes. Trusted workspace skips file approvals within writable grants for this session. Recycling and outbound web actions always require approval.
+- **File operations.** Search UTF-8 text, edit a unique match or append content. Review up to 12 items to create folders, copy, move, rename or recycle files. Existing destinations are protected. Text reads support 256 KiB and edits support 16,000 characters. File transfers support 32 MiB per file.
+- **Undo last.** Confirm the latest supported changes in the selected workspace. Undo removes unchanged creations or copies, restores text and reverses moves. It skips conflicts and leaves later edits intact. Restore recycled files manually from the Windows Recycle Bin. The local profile keeps up to 20 batches and 2 MiB of undo records including previous text. Entries expire after seven days and are pruned on the next change.
+- **Offline documents.** The preview accepts PDFs and images up to 8 MiB. It extracts up to 40 PDF pages. Image and scan recognition uses existing English data in the app profile's `tesseract-cache/eng.traineddata`. For PDFs without text, OCR covers up to 10 pages. Missing data is reported without a download.
+- **Research.** Web prefers Tavily and Deep prefers Exa. Either can use the other configured provider. Review the provider and query before sending. Reading a known public URL forwards it to Jina Reader with separate approval, even without a search key. Auto and Off disable both actions. Local tasks need no key.
 
 **Run tests**
 ```bash
@@ -155,8 +162,11 @@ npm run test:phase5-diff
 npm run test:native
 npm run test:comparison
 npm run test:comparison -- llamacpp
+npm run test:files
+npm run test:files -- llamacpp
 npm run test:electron
 npm run test:electron -- --native
+npm run test:electron -- --files
 ```
 
 Close OllamaBrah before the Electron suite so port 3456 is available. It uses a temporary profile and a simulated local model. After building, run `npm run test:electron -- --packaged` to check the packaged app archive.
@@ -169,8 +179,8 @@ Produces a Windows installer in `/dist`.
 
 **Publish a release**
 ```bash
-git tag -a v1.22.0 -m "Your version notes here"
-git push origin v1.22.0
+git tag -a v1.23.0 -m "Your version notes here"
+git push origin v1.23.0
 ```
 The GitHub Actions release workflow builds the installer and uploads it to the matching GitHub Release automatically.
 
