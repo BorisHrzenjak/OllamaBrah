@@ -47,6 +47,7 @@ const {
     updateRun,
     appendRunEvent,
     readRunEvents,
+    recoverInterruptedRuns,
 } = require('./agent-runs');
 const {
     configureAgentRunManager,
@@ -59,7 +60,6 @@ const {
     resumeAgentRun,
     attachRunStream,
     cancelActiveRun,
-    recoverAgentRunsOnStartup,
     listRuns,
 } = require('./agent-run-manager');
 
@@ -3043,10 +3043,17 @@ function buildResumeRunBody(existing, overrides = {}) {
 }
 
 function resumeExistingAgentRun(existing, overrides = {}) {
+    // Keep historical decisions for display, never import blanket permissions
+    // from a previous process into a continued legacy task.
+    const reset = existing.status === 'interrupted' || !existing.implementation;
+    const permissions = reset ? { yoloMode: false, sessionPermissionGrants: [] } : {};
     const body = buildResumeRunBody(existing, overrides);
+    Object.assign(body, permissions);
     updateRun(existing.id, {
+        ...permissions,
         requestBody: {
             ...(existing.requestBody || {}),
+            ...permissions,
             ...(Number.isFinite(parseInt(overrides.maxSteps, 10)) ? { maxSteps: parseInt(overrides.maxSteps, 10) } : {}),
             maxComputeSteps: body.maxComputeSteps,
             executionPolicy: body.executionPolicy,
@@ -3062,15 +3069,6 @@ function resumeExistingAgentRun(existing, overrides = {}) {
         lastError: null,
     });
     return resumeAgentRun(existing.id, body);
-}
-
-function shouldAutoResumeRecoveredRun(run) {
-    return process.env.AGENT_AUTO_RESUME_INTERRUPTED_RUNS === '1'
-        && !!run
-        && run.implementation !== 'native'
-        && run.canResume === true
-        && run.autoResumeOnRestart !== false
-        && ['queued', 'running'].includes(run.interruptedFromStatus);
 }
 
 function handleFatalAgentRunError(runId, err) {
@@ -3109,13 +3107,10 @@ configureAgentRunManager({
 });
 
 try {
-    const recovered = recoverAgentRunsOnStartup({
-        shouldAutoResume: shouldAutoResumeRecoveredRun,
-        createResumeBody: run => buildResumeRunBody(run, {}),
-    });
+    // Even old records with auto-resume enabled might have completed a side effect.
+    const recovered = recoverInterruptedRuns();
     if (recovered.length) {
-        const autoResumeEnabled = process.env.AGENT_AUTO_RESUME_INTERRUPTED_RUNS === '1';
-        console.log(`[AgentRun] Recovered ${recovered.length} interrupted run${recovered.length === 1 ? '' : 's'} on startup.${autoResumeEnabled ? ' Auto-resume is enabled.' : ' Leaving them resumable until the user continues them.'}`);
+        console.log('[AgentRun] Interrupted tasks awaiting explicit continuation:', recovered.length);
     }
 } catch (err) {
     console.warn('[AgentRun] Failed to recover interrupted runs:', err.message);

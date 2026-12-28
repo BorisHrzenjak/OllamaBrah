@@ -20,10 +20,16 @@ function initialMessages(messages) {
 }
 
 // Drop oldest turns or whole tool batches. Keep the system prompt and original user goal.
-function fitContext(messages, limit, definitions, options) {
+function fitContext(messages, limit, definitions, options, hint = '') {
     const output = Number(options?.num_predict || options?.max_tokens) || 4096;
-    const reserve = Math.min(Math.floor(limit / 2), output > 0 ? output : 4096);
-    const space = (limit - reserve) * 3 - JSON.stringify(definitions).length;
+    const overhead = JSON.stringify(definitions).length +
+        (hint ? JSON.stringify({ role: 'user', content: hint }).length + 1 : 0);
+    // At 4K context the full registry alone exceeds half the window. Keep
+    // room for the objective and results before reserving extra output.
+    const available = limit - Math.ceil(overhead / 3);
+    const reserve = Math.min(Math.floor(limit / 2), output > 0 ? output : 4096,
+        Math.max(512, available - Math.floor(limit / 4)));
+    const space = (limit - reserve) * 3 - overhead;
     const kept = messages.slice();
     while (JSON.stringify(kept).length > space) {
         const goal = kept.findLastIndex(m => m.role === 'user');
@@ -34,10 +40,15 @@ function fitContext(messages, limit, definitions, options) {
         if (end === kept.length && index > goal) {
             const results = kept.slice(index).filter(m => m.role === 'tool');
             const excess = JSON.stringify(kept).length - space;
-            const size = results.reduce((sum, m) => sum + m.content.length, 0) - excess;
+            const size = results.reduce((sum, m) => sum + JSON.stringify(m.content).length - 2, 0) - excess;
             if (size < results.length * 128 || !results.length) throw new Error('Latest action exceeds available context.');
-            return kept.map(m => results.includes(m)
-                ? { ...m, content: m.content.slice(0, Math.floor(size / results.length) - 30) + ' [truncated]' } : m);
+            const cap = Math.floor(size / results.length);
+            return kept.map(m => {
+                if (!results.includes(m) || JSON.stringify(m.content).length <= cap) return m;
+                let part = m.content.slice(0, cap - 16);
+                while (JSON.stringify(part).length > cap - 14) part = part.slice(0, Math.floor(part.length * 0.8));
+                return { ...m, content: part + ' [truncated]' };
+            });
         }
         kept.splice(index, end - index);
     }
@@ -99,7 +110,7 @@ async function runNative(run, model, writer, signal) {
         while (step < budget) {
             signal.throwIfAborted();
             const defs = finalOnly ? [] : tools.definitions;
-            const input = fitContext(messages, limit, defs, body.options);
+            const input = fitContext(messages, limit, defs, body.options, hint);
             if (hint) input.push({ role: 'user', content: hint });
             step++;
             save({ stepsCompleted: step, lastStep: step });

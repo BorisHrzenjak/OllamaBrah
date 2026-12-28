@@ -3,6 +3,7 @@
 const {
     buildAgentModelRequestBody, buildModelStepDiagnostics, buildModelCallErrorDiagnostics, extractResponseDetails,
 } = require('../agent-diagnostics');
+const structured = require('./structured');
 
 // Keep provider wire formats out of the execution loop. The original clients own
 // loading, endpoints, NDJSON/SSE assembly, timeouts and cancellation.
@@ -18,6 +19,8 @@ function createModel(body, clients) {
 
     async function generate(messages, tools, step, retry, signal, emit) {
         const requestBody = buildAgentModelRequestBody({ model, backend, messages, tools, options, think: !retry && think });
+        const constrained = body.structuredTools && tools.length > 0;
+        if (body.structuredTools) structured.prepare(requestBody, cpp);
         const started = Date.now();
         const diagnostic = () => ({ model, backend, step, requestBody, elapsedMs: Date.now() - started });
         let response;
@@ -33,7 +36,7 @@ function createModel(body, clients) {
             response = await call(messages, tools, model, {
                 requestBody, signal, timeouts: modelTimeouts, strict: true,
                 onStream(delta) {
-                    if (signal.aborted || delta.type !== 'content_delta') return;
+                    if (signal.aborted || constrained || delta.type !== 'content_delta') return;
                     pending += delta.text;
                     // Some templates put reasoning tags in the content channel.
                     if (pending.includes('<')) hidden = true;
@@ -47,10 +50,22 @@ function createModel(body, clients) {
         signal.throwIfAborted();
         const details = extractResponseDetails(response, backend);
         const usage = cpp ? response.usage : { prompt: response.prompt_eval_count, completion: response.eval_count };
-        emit({ ...buildModelStepDiagnostics({ ...diagnostic(), response }), usage });
+        const event = { ...buildModelStepDiagnostics({ ...diagnostic(), response }), usage };
         const calls = details.toolCalls || [];
         const finish = details.finishReason || details.doneReason;
         const raw = cpp ? response.choices[0].message : response.message;
+        if (constrained) {
+            const result = structured.decode(raw, details, tools, step);
+            Object.assign(event.requestOptions, { format: 'json', toolCount: tools.length });
+            Object.assign(event.response, {
+                rawParseError: !!result.broken, toolCallCount: result.calls.length, hasToolCalls: !!result.calls.length,
+                contentChars: result.content.length, hasContent: !!result.content,
+            });
+            emit(event);
+            if (result.content) emit({ type: 'content', text: result.content });
+            return { ...result, finish, reasoning: !!details.thinking.trim() };
+        }
+        emit(event);
         const broken = details.rawParseError || (cpp && calls.length && !['stop', 'tool_calls'].includes(finish))
             || (calls.length && [details.finishReason, details.doneReason].some(r => r && !['stop', 'tool_calls'].includes(r)))
             || (finish === 'tool_calls' && !calls.length)

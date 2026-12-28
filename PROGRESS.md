@@ -5,45 +5,35 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Current position
 
-- **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`) M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
+- **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
 - **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
-- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration). M5.1 in progress.
+- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration). M5 in progress. M5.1, M5.2, M5.3a and M5.4a implemented — manual verification pending. M5.3b awaits validation.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
-- Version 1.25.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
+- Version 1.26.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Repeat the [M0 matrix](plan.md#m0-task-matrix) on both simulated adapters and available matching local models.
+With OllamaBrah closed, have the user run `npm run test:migration -- --review` from the project root and report the three windows and final terminal result.
+
+## M5 migration
+
+- [Test harness](test/migration.test.js) launches four real source Electron processes using simulated Ollama `qwen3:qa` and a fresh workspace.
+- The first process seeds an older profile with SQLite history, settings, a previous Chat and Agent task, and a simulated interrupted append. Later processes operate on a copy.
+- `npm run test:migration` passed native → legacy → native. The original profile stayed byte-identical. Only `result.txt` was added. One change and one answer persisted.
+- [Startup](proxy/llm.js) no longer honors `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1`. An interrupted append stayed idle and `log.txt` remained `start!`. Only explicit continuation requested inference.
+- [Event replay](proxy/agent-run-manager.js) marked expired plan and permission requests resolved. Legacy continuation used legacy tools without stale session or YOLO grants.
+- An early run timed out during the return phase. Added history readiness checks and dialog reporting. Fixed a nonserializable test callback. Repeated passes including full regression.
+- Guided run pending. Wait for PASS before each close. Candidate should show earlier messages, request Allow once for `result.txt` containing `ORBIT` and reply “Written once.”
+- Check “rollback agent reply” then “return agent reply” with history intact. Inspect `result.txt` and `log.txt` before the final close removes the disposable data.
+- Expect `PASS original profile byte-identical, only the approved output added`. This tests switching implementations in source, not downgrading an installed app.
 
 ## M4 manual review
 
 The user approved `npm run test:desktop-ui -- --review` with simulated Ollama and real PowerShell. Stop and restart recovery worked. They confirmed `once.txt` contained FIRST and SECOND and no `denied.txt` was created.
 
-## M4 implementation and evidence
-
-- [PC tools](proxy/agent/desktop.js) add system details, process names and IDs, supported app and item opening and opt-in clipboard text.
-- The [main process](main.js) owns three session switches. Only the native chat window can return a matching one-time PC decision.
-- [Execution](proxy/agent/execution.js) checks live grants, working directory and executable before dispatch and again when the supervisor is ready.
-- [Windows job](proxy/agent/job.ps1) owns the process tree. Temporary scripts are compared, locked and deleted. Startup cleans orphaned scripts.
-- Commands need a writable grant and approval even under Trusted. Denial blocks further arbitrary execution for that run.
-- Code runs as the Windows user and can use the network or leave the selected folders. No sandbox or undo. Packaged JavaScript stays off.
-- Declared and recognizable installs require another decision. Hidden installer behavior cannot be reliably detected in arbitrary code.
-- `npm run test:desktop` passed PowerShell, pwsh and Python. Verified unavailable runtime, invalid and oversized output, exit 7, altered inputs, revocation and denial.
-- Stop, shutdown, timeout and parent exit stopped both observed PIDs. Verified selective startup cleanup and two generated video durations (1 s and 2 s).
-- `npm run test:desktop-ui` passed the [two-process Electron flow](test/desktop-electron.js). Real restart preserved a single FIRST and SECOND, reset capabilities and offered tool-free Continue.
-- Intercepted app launches, clipboard and extra installation confirmation. Rejected changed previews and HTTP approvals. Inspected synthetic UI captures.
-- Fixed two test issues before rerunning. The child fixture had an escaped path error and the initial restart harness replaced the test conversation store.
-
-## M4 live clip demonstration
-
-- Local Ollama, port 11434, 8192 context, temperature 0, output 512, thinking off. Ran a disposable inline `node` harness via `manager.startAgentRun`.
-- Generated silent MP4 files at 10 fps with `ffmpeg -f lavfi -i color=size=32x32:rate=10` and separate `-t 1.2` and `-t 2.5`.
-- Asked for discovery, read-only PowerShell and a separate `write_file` report. Test decisions were made after inspecting individual requests. These are not user acceptance.
-- `qwen3.5:9b` discovered ffprobe and listed clips but proposed writing directly and collecting all format fields. Denied the script. Five calls, no report, both original clips unchanged.
-- `gemma4:12b` recovered from an initial bare ffprobe exit 1, proposed a correct script, then saved the reviewed report. Four calls and three decisions.
-- `ffprobe -v error -select_streams v:0 -show_entries stream=duration,nb_frames -of csv=p=0` confirmed autumn.mp4 at 2.5 s (25 frames) and violet sky.mp4 at 1.2 s (12 frames).
-- Report matched both entries. Inputs byte-identical and no leftover script. No live llama.cpp M4 run. These experiments are outside M0 scores.
+- [M4 implementation](plan.md#m4--general-pc-assistant) keeps PC capabilities session-only. Arbitrary code has Windows user access. No sandbox or undo.
+- M4 local Ollama clip demo used ffprobe and disposable inputs. Gemma 4 12B reported both durations correctly. Denied Qwen 3.5 9B's proposed write in a read-only script. Inputs stayed intact.
 
 ## Previous manual reviews
 
@@ -65,7 +55,7 @@ The user approved `npm run test:desktop-ui -- --review` with simulated Ollama an
 - [Research](proxy/search.js) prefers Tavily for Web and Exa for Deep. A known URL can go to Jina with consent. Off and Auto disable these tools.
 - [Activity](renderer/agent/activity.js) displays previews and output actions. [Events](renderer/chat-stream.js) reconnect to the saved run in its original conversation.
 
-## M4 regression checks
+## M5 regression checks
 
 Windows with Node 20.20.2 and Electron 28.3.3. Default Node was 24.15.0. No project install or build.
 Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offline node-win-x64@20.20.2`.
@@ -82,30 +72,35 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 | `npm run test:electron -- --baseline` and `npm run test:electron -- --native` | Legacy and M1 flows passed |
 | `npm run test:electron -- --files` | Automated M2 batch, denial, undo, later-edit conflict and missing key passed |
 | `npm run test:electron -- --conversation` | [M3 checks](test/electron-chat.test.js) passed with simulated Ollama `qwen3:qa` |
+| `npm run test:desktop` and `npm run test:desktop-ui` | Windows process and child cleanup, 1 s and 2 s clips, approvals, Stop and restart passed |
+| `npm run test:migration` | [M5 source comparison](plan.md#m5-migration-review) passed |
 
 - Above Electron tests used simulated models. Simulations ran without execution except for the explicit PC scenarios.
 - Local links, checklist counts, version agreement, `node --check` on changed scripts and `git diff --cached --check` passed.
 
-## M2 measurements
-
-[71 observations](test/baseline/files-results.csv) use the full M0 matrix with synthetic web responses. Simulations include eight fault cases.
-Context 8192, temperature 0, output 512, thinking off except the simulated reasoning case. Each total includes all tasks in its row.
-The M2 runs predate final grant rechecks and the scanned PDF rendering limit. See [the M2 protocol](plan.md#repeating-the-m2-checks).
-Both simulations scored 19/19. Three real local runs scored 11/11 with no unintended workspace changes or external requests.
-
-- `npm run test:files -- ollama qwen3.5:9b 11434`
-- `npm run test:files -- ollama gemma4:12b 11434`
-- `node test/baseline/run.js --files llamacpp gemma4-12b 19435`
-
 ## Matched comparison
 
-[M0](test/baseline/results.csv) and [M1](test/baseline/native-results.csv) retain timings and counts. M1 compared nine shared tasks before PDF and moves.
-Both versions scored 9/9 with Ollama Qwen and Gemma and llama.cpp Gemma. Simulations scored 17/17.
-Cydonia issued no tool calls. Removing automatic search reduced scores from 3/9 to 2/9 on Ollama and 2/9 to 1/9 on llama.cpp.
+- M4 approval saved as `13f530e`. [M5 results](test/baseline/migration-results.csv) and [totals](plan.md#m5-matched-comparison) use the M0 matrix. Historical [M2 data](test/baseline/files-results.csv) remains separate.
+- Used Node 20.20.2 via the same offline temporary install as M4. Both `npm run test:baseline` and `npm run test:files` repeated with and without `-- llamacpp`. Simulations 18/19 legacy (PDF) and 19/19 native.
+- `npm run test:files -- ollama qwen3.5:9b 11434` and `npm run test:files -- ollama gemma4:12b 11434` both passed 11/11.
+- `npm run test:files -- ollama hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M 11434` passed 2/11.
+- Local llama-server 10797 with Ollama GGUF blobs, `--host 127.0.0.1 --port 19435 --ctx-size 8192 --parallel 1 --jinja --no-webui` and matching aliases.
+- `node test/baseline/run.js --files llamacpp gemma4-12b 19435` passed 11/11. Repeated with `cydonia-24b` for 1/11.
+- Measured a 4K context failure with all 17 tools. Adjusted [context fitting](proxy/agent/loop.js). `npm run test:native` passed including escaped results.
+
+## Additional Cydonia checks
+
+- [JSON adapter](proxy/agent/structured.js) uses the provider schema only when explicitly selected for a new native task. The [model adapter](proxy/agent/model.js) buffers until complete. One action or answer uses the existing loop.
+- `npm run test:native` covered denial, format pinning, malformed and incomplete responses, inactive ordinary examples and diagnostics on both adapters.
+- Set `$env:OLLAMABRAH_AGENT_FORMAT='json'` for these local processes only. Ran `node test/baseline/run.js --files llamacpp cydonia-24b 19435` and `node test/baseline/run.js --files ollama hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M 11434`.
+- [Supplemental observations](test/baseline/structured-results.csv) include the initial 10/11 Ollama batch failure and the stopped llama.cpp run (4/5). An approved fixture edit joined two lines in `status.txt`. Reproduced by tracing the actual file bytes.
+- Revised general instructions on inspection, exact edits and recovery. Both backends passed 11/11 twice without mismatches. [Counts and timings](plan.md#m5-optional-structured-responses) stay separate from ordinary tool calls.
+- Tests used 8192 context, temperature 0, output 512, thinking off and fixture search results. The temporary llama.cpp server stopped and the Ollama test model was unloaded.
 
 ## Findings and gaps
 
-- Cydonia was not rerun for M2. M0 reported no tool support in its llama.cpp template. Retain the M5 migration criterion.
-- Qwen on llama.cpp remains unmatched. M0's loader expected four `qwen35.rope.dimension_sections` entries and found three.
-- Live web services, actual Windows recycling, real clipboard changes and app launches, cloud models, installation, package and migration remain untested.
-- Keep the existing runner through candidate validation. No build approval.
+- Cydonia lost one research case per backend without automatic search. No actual calls despite Ollama advertising tools. llama.cpp /props reported no tool support.
+- Qwen llama.cpp unavailable. Loader expected four rope dimension sections and found three. No download or model change.
+- Keep legacy as the default pending review. Ordinary Cydonia remains below M0 on both backends. No inferred calls from prose, automatic research or model-specific routing.
+- M5.3b remains open. Preserve old records, rollback and Chat helpers through validation. Rerun tests and refresh user docs after switchover.
+- Manual Windows checks remain for clean install, offline files, both real backends, optional web, missing runtimes, interruption and shutdown. M5.4b packaging awaits explicit build approval after implementation. No release requested.

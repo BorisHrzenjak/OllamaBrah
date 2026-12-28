@@ -11,15 +11,16 @@ const { app } = require('electron');
 
 const root = path.resolve(__dirname, '..', process.argv.includes('--packaged') ? 'dist/win-unpacked/resources/app.asar' : '.');
 const desktop = process.argv.includes('--desktop') && require('./desktop-electron');
+const migration = process.argv.includes('--migration') && require('./migration.test');
 const restart = desktop && process.argv.includes('--restart');
-const home = desktop ? process.env.TEST_PC_PROFILE : fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
+const home = migration ? migration.profile : desktop ? process.env.TEST_PC_PROFILE : fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
 const filesMode = process.argv.includes('--files') || process.argv.includes('--review-files');
 const conversationMode = process.argv.includes('--conversation') || process.argv.includes('--review-conversation');
 const native = !!desktop || conversationMode || filesMode || process.argv.includes('--native') || process.argv.includes('--review-native');
 const review = ['baseline', 'native', 'files', 'conversation', 'desktop'].some(name => process.argv.includes('--review-' + name));
 const baseline = native || review || process.argv.includes('--baseline');
 const samples = path.join(home, 'samples');
-const workspace = restart ? path.join(samples, 'workspace') : baseline && require('./baseline/fixtures').seed(samples);
+const workspace = migration ? migration.workspace : restart ? path.join(samples, 'workspace') : baseline && require('./baseline/fixtures').seed(samples);
 const tasks = baseline && require('./baseline/cases').tasks;
 const fileTasks = {
     batch: ['Create archive, copy notes.md there and move inbox/a.txt there.', 'manage_files', { items: [
@@ -67,6 +68,7 @@ const backend = http.createServer(async (req, res) => {
     requests.push(JSON.parse(data));
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     if (desktop) return json(desktop.simulate(mode, requests.at(-1)));
+    if (migration) return json(migration.reply(mode, requests.at(-1)));
     if (conversationMode && mode === 'report') {
         const results = requests.at(-1).messages.filter(m => m.role === 'tool');
         const call = (name, args) => json({ message: { tool_calls: [{ function: { name, arguments: args } }] }, done: true });
@@ -132,6 +134,10 @@ const backend = http.createServer(async (req, res) => {
 
 async function exercise(wc) {
     const js = code => wc.executeJavaScript(code);
+    if (migration) {
+        console.log('Checking migration', process.env.TEST_PHASE);
+        await js("window.alert = text => console.error('Uncaught dialog ' + text); void 0");
+    }
     const el = id => 'document.getElementById(' + JSON.stringify(id) + ')';
     const click = id => js(el(id) + '.click()');
     const history = () => js('window.electronAPI.store.get(' + JSON.stringify(key) + ')');
@@ -150,6 +156,8 @@ async function exercise(wc) {
     };
 
     await until(async () => (await conversation()) && await ready(), 'startup');
+    if (migration) return migration.exercise({ js, click, el, ready, history, conversation, send, model, requests,
+        until, setMode(value) { mode = value; } });
     if (desktop && restart) return desktop.resume({ home, workspace, js, ready, review, requests, until, conversation });
     if (baseline) {
         const { snapshot, compare } = require('./baseline/fixtures');
@@ -567,16 +575,17 @@ function fail(err) {
     console.error('FAIL', err);
     app.exit(1);
 }
-if (!review) setTimeout(() => fail(new Error('Electron test timeout')), 90000);
+if (!review && !migration?.review) setTimeout(() => fail(new Error('Electron test timeout')), 90000);
 if (baseline && !desktop) app.on('quit', () => fs.rmSync(samples, { recursive: true, force: true, maxRetries: 3 }));
 app.once('browser-window-created', (_, win) => {
-    if (!review) win.hide();
+    if (!review && !migration?.review) win.hide();
     const wc = win.webContents;
     wc.setBackgroundThrottling(false);
     wc.on('console-message', (_, level, message) => {
         if (level >= 3 && message.startsWith('Uncaught')) fail(new Error(message));
     });
     wc.once('did-finish-load', () => exercise(wc).then(() => {
+        if (migration?.review) return;
         if (desktop && !restart) return; // The first process exits mid-script.
         if (review && desktop) return console.log('Check once.txt and the final answer, then close OllamaBrah.');
         if (review && conversationMode) return console.log('Check the single report in the original conversation, then close OllamaBrah.');
@@ -596,17 +605,20 @@ probe.listen(3456, '127.0.0.1', () => probe.close(() => backend.listen(0, '127.0
     const url = 'http://127.0.0.1:' + backend.address().port;
     Object.assign(process.env, {
         OLLAMABRAH_USER_DATA_DIR: home, OLLAMA_API_BASE_URL: url,
-        OLLAMABRAH_AGENT: native ? 'native' : 'legacy',
-        ...(baseline && { AGENT_ALLOWED_DIRS: workspace, TAVILY_API_KEY: '', EXA_API_KEY: '' }),
-        AGENT_AUTO_RESUME_INTERRUPTED_RUNS: '0', LLAMACPP_MODELS_DIR: path.join(home, 'models')
+        OLLAMABRAH_AGENT: migration ? migration.implementation : native ? 'native' : 'legacy',
+        OLLAMABRAH_AGENT_FORMAT: '',
+        ...((baseline || migration) && { AGENT_ALLOWED_DIRS: workspace, TAVILY_API_KEY: '', EXA_API_KEY: '' }),
+        AGENT_AUTO_RESUME_INTERRUPTED_RUNS: migration ? '1' : '0', LLAMACPP_MODELS_DIR: path.join(home, 'models')
     });
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
         ...(restart && JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'))),
         ...(baseline && { agentWorkspaceRoot: workspace }),
-        lastUsedOllamaModel: model, ollamaApiBaseUrl: url, memoryAutoExtract: true, memoryEnabled: false,
-        updateNotificationsEnabled: false, agentResearchMode: filesMode ? 'web' : 'off', agentMemoryMode: 'off', agentSkillsMode: 'manual'
+        lastUsedOllamaModel: model, memoryAutoExtract: true, memoryEnabled: false,
+        updateNotificationsEnabled: false, agentResearchMode: filesMode ? 'web' : 'off', agentMemoryMode: 'off', agentSkillsMode: 'manual',
+        ...(migration && JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'))),
+        ollamaApiBaseUrl: url,
     }));
-    if (baseline) require('dotenv').config = () => ({ parsed: {} });
+    if (baseline || migration) require('dotenv').config = () => ({ parsed: {} });
     require(path.join(root, 'proxy/stt')).setWhisperStatus('disabled');
     require(path.join(root, 'main.js'));
 })));

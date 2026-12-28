@@ -8,9 +8,10 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 
 ---
 
-## What's New - v1.25.0
+## What's New - v1.26.0
 
-- **Optional Windows PC tools in the native Agent preview.** Inspect running processes, open items, use clipboard text or review a command or script before it runs. The switches start off and reset when you quit. The existing Agent remains the default.
+- **Safer Agent recovery.** Interrupted tasks wait for you to continue, including older runs with automatic restart enabled. Historical approvals stay in the activity log. Only a live request can ask for a decision. The native preview also fits more tools into a 4K context window.
+- **Optional JSON tool requests.** The native Agent can ask a local model for structured actions when its chat template lacks working tool calls. The original Agent remains the default.
 
 ---
 
@@ -71,6 +72,8 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - **Coding-oriented agent tools** — targeted file range reads, codebase search, globbing, in-file replace, single-file patch application, and file system helpers for repo work
 - **Per-run tool cache** — search, glob, and directory results are cached per run and auto-invalidated on writes to avoid redundant rescans
 - **Agent Runs** — reopen the original conversation and inspect a saved task. If the run belongs to a different model, select that model first.
+- **Restart protection** — interrupted tasks stay idle even if `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1` was set. Check the files before continuing. A recovered legacy task drops its previous session and YOLO grants.
+- **Optional structured responses** — use the native preview with a backend that supports JSON schemas. Each response can request one action or batch, with the usual access checks and approvals. Answers appear when the response is complete.
 - **Native activity and outputs** — see folder grants, web state and permissions alongside the composer. Expand the summary for steps, inspect an inline preview, and use Open, Show in folder or Undo on supported outputs.
 - **Plan-first approvals in the default Agent** — risky shell and file-changing actions require a plan approval step before execution. The native preview asks once per reviewed action or batch.
 - **Durable agent run APIs** — persisted run metadata plus event log streaming, cancel, and resume endpoints for longer-lived agent workflows
@@ -150,6 +153,17 @@ Remove-Item Env:OLLAMABRAH_AGENT
 
 Select Agent and choose a disposable workspace inside your allowed folders. Without a workspace, file tools are unavailable. Start normally after removing the variable to use the original Agent for new runs. Resuming a saved run keeps its original implementation.
 
+Local Qwen 3.5 9B on Ollama and Gemma 4 12B on both backends passed the [file and simulated research comparison](plan.md#m5-matched-comparison) using normal tool calls. Cydonia 24B returned examples without taking action. For that model, try this opt-in format from a fresh PowerShell session with the app closed.
+
+```powershell
+$env:OLLAMABRAH_AGENT = 'native'
+$env:OLLAMABRAH_AGENT_FORMAT = 'json'
+npm start
+Remove-Item Env:OLLAMABRAH_AGENT_FORMAT, Env:OLLAMABRAH_AGENT
+```
+
+The format applies to all new native tasks in that session. Saved tasks keep their original format. This requires JSON schema support in the inference server. There is no automatic switch. Review proposed edits carefully, including whitespace. An early Cydonia test joined two lines in a sample file.
+
 - **Folders.** Use the access menu to add up to seven read-only or writable folders. Refer to the primary folder as `@1/`, the second as `@2/`, and so on. Selecting a different primary folder or restarting clears the extra grants and resets the preset.
 - **Review and recovery.** Expand activity for details. Enable model timings in Settings under Agent Mode. Stop cancels further work. Completed changes remain on disk. Reload reconnects to an active task. For an interruption, inspect the files and use Continue to resume the same task.
 - **Output actions.** Open uses the Windows file association for TXT, Markdown, PDF, PNG, JPEG and WebP files. Use Show in folder for other types, including CSV. Access is checked again on click. Undo or Undo batch applies to the most recent supported change.
@@ -182,6 +196,7 @@ npm run test:files
 npm run test:files -- llamacpp
 npm run test:desktop
 npm run test:desktop-ui
+npm run test:migration
 npm run test:electron
 npm run test:electron -- --native
 npm run test:electron -- --files
@@ -192,6 +207,8 @@ Close OllamaBrah before the Electron suite so port 3456 is available. It uses a 
 
 On Windows, `npm run test:desktop` runs real temporary processes. The optional clip check uses installed FFmpeg and ffprobe. For guided review, run `npm run test:desktop-ui -- --review`. Follow the terminal prompts for approval, denial and Stop. The test restarts its own Electron process mid-script. Choose Continue once, then check `once.txt` contains only `FIRST` and `SECOND` on separate lines and `denied.txt` is absent before closing the test window.
 
+For a guided source migration check, close OllamaBrah and run `npm run test:migration -- --review`. It creates a synthetic older profile and opens a copy in three successive windows. Follow the terminal prompts. Approve `result.txt` once, then check that the original conversation, `ORBIT` in `result.txt` and `start!` in `log.txt` survive rollback and return to the preview. Close each window only after its PASS message. The last close removes the temporary profile. This uses a simulated model and does not install an application.
+
 **Build a distributable**
 ```bash
 npm run build
@@ -200,8 +217,8 @@ Produces a Windows installer in `/dist`.
 
 **Publish a release**
 ```bash
-git tag -a v1.25.0 -m "Your version notes here"
-git push origin v1.25.0
+git tag -a v1.26.0 -m "Your version notes here"
+git push origin v1.26.0
 ```
 The GitHub Actions release workflow builds the installer and uploads it to the matching GitHub Release automatically.
 

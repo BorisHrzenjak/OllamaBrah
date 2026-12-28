@@ -4,9 +4,8 @@ const {
     listRuns,
     readRunEvents,
     trimTrailingDoneEvents,
-    recoverInterruptedRuns,
 } = require('./agent-runs');
-const { abortPendingInteractionsForRun } = require('./tools');
+const { abortPendingInteractionsForRun, pendingPermissions, pendingPlanApprovals } = require('./tools');
 
 const activeAgentRuns = new Map();
 
@@ -107,8 +106,9 @@ function attachRunStream(runId, res) {
     for (const event of events.slice(after)) {
         const { timestamp, ...payload } = event;
         // Historical prompts are receipts. Only reconnect the live interaction.
-        if (run.implementation === 'native' && payload.type === 'permission_request') {
-            payload.resolved = run.status !== 'waiting_permission' || run.pendingPermission?.id !== payload.id;
+        if (payload.type === 'permission_request' || payload.type === 'plan_request') {
+            const pending = payload.type === 'permission_request' ? pendingPermissions : pendingPlanApprovals;
+            payload.resolved = pending.get(payload.id)?.runId !== runId;
             if (!payload.resolved) payload.requestedAt = timestamp;
         }
         writeNdjson(res, payload);
@@ -135,23 +135,6 @@ function cancelActiveRun(runId, reason = 'Run cancelled by user.') {
     };
 }
 
-function recoverAgentRunsOnStartup({ shouldAutoResume, createResumeBody } = {}) {
-    const recovered = recoverInterruptedRuns();
-    for (const run of recovered) {
-        if (typeof shouldAutoResume === 'function' && !shouldAutoResume(run)) continue;
-        try {
-            const body = typeof createResumeBody === 'function'
-                ? createResumeBody(run)
-                : (run.requestBody || {});
-            resumeAgentRun(run.id, body);
-            console.log(`[AgentRun] Auto-resumed run ${run.id} after restart.`);
-        } catch (err) {
-            console.warn(`[AgentRun] Failed to auto-resume run ${run.id}: ${err.message}`);
-        }
-    }
-    return recovered;
-}
-
 module.exports = {
     configureAgentRunManager,
     publishRunEvent,
@@ -163,7 +146,6 @@ module.exports = {
     resumeAgentRun,
     attachRunStream,
     cancelActiveRun,
-    recoverAgentRunsOnStartup,
     listRuns,
     getRun,
 };

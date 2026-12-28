@@ -1,6 +1,6 @@
 {
   "name": "ollama-brah",
-  "version": "1.25.0",
+  "version": "1.26.0",
   "description": "Ollama Brah - Standalone Electron chat app for local Ollama models",
   "main": "main.js",
   "scripts": {
@@ -12,6 +12,7 @@
     "test:native": "node test/native-agent.test.js",
     "test:desktop": "node test/native-desktop.test.js",
     "test:desktop-ui": "node test/desktop-electron.js",
+    "test:migration": "node test/migration.test.js",
     "test:files": "node test/native-files.test.js && node test/baseline/scoring.test.js && node test/baseline/run.js --files",
     "test:comparison": "node test/baseline/scoring.test.js && node test/baseline/run.js --native",
     "test:phase5-diff": "node test/phase5-diff-preview.test.js"

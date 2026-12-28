@@ -1,0 +1,192 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { setTimeout: sleep } = require('node:timers/promises');
+const { seed, snapshot } = require('./baseline/fixtures');
+
+const root = require.main === module ? fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-upgrade-')) : process.env.TEST_UPGRADE;
+const phase = process.env.TEST_PHASE;
+const workspace = path.join(root, 'samples', 'workspace');
+const source = path.join(root, 'original');
+const copy = path.join(root, 'copy');
+const profile = phase === 'seed' ? source : copy;
+const implementation = ['candidate', 'return'].includes(phase) ? 'native' : 'legacy';
+const review = process.argv.includes('--review') && phase !== 'seed';
+const record = path.join(root, 'references.json');
+const marker = path.join(workspace, 'log.txt');
+
+if (require.main === module) {
+    // Use independent app processes, and never read or write a real user profile.
+    function launch(name) {
+        const args = [path.join(__dirname, 'electron-chat.test.js'), '--migration'];
+        if (review) args.push('--review');
+        const processResult = spawnSync(require('electron'), args, {
+            windowsHide: true, stdio: 'inherit', env: { ...process.env, TEST_UPGRADE: root, TEST_PHASE: name },
+        });
+        assert.equal(processResult.status, 0, name + ' failed');
+        assert(fs.existsSync(path.join(root, name + '.ok')), name + ' did not finish');
+    }
+    try {
+        seed(path.join(root, 'samples'));
+        fs.mkdirSync(source);
+        fs.writeFileSync(path.join(source, 'config.json'), JSON.stringify({
+            agentWorkspaceRoot: workspace, agentYoloMode: true, agentResearchMode: 'auto',
+            updateNotificationsEnabled: false, lastUsedOllamaModel: 'qwen3:qa',
+        }));
+        launch('seed');
+        const original = snapshot(source);
+        const files = snapshot(path.join(root, 'samples'));
+        fs.cpSync(source, copy, { recursive: true });
+        launch('candidate');
+        launch('rollback');
+        launch('return');
+        assert.deepEqual(snapshot(source), original);
+        files['workspace/result.txt'] = Buffer.from('ORBIT');
+        assert.deepEqual(snapshot(path.join(root, 'samples')), files);
+        console.log('PASS original profile byte-identical, only the approved output added');
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+    }
+}
+
+function reply(mode, request) {
+    if (mode === 'write') {
+        const result = request.messages.findLast(m => m.role === 'tool');
+        if (!result) return { message: { tool_calls: [{ function: {
+            name: 'write_file', arguments: { path: 'result.txt', content: 'ORBIT' },
+        } }] }, done: true };
+        return { message: { content: result.content.includes('"saved":"result.txt"') ? 'Written once.' : 'Write failed.' }, done: true };
+    }
+    return { message: { content: phase + ' ' + mode + ' reply' }, done: true };
+}
+
+async function exercise({ js, click, el, ready, history, conversation, send, model, requests, until, setMode }) {
+    const runs = require('../proxy/agent-runs');
+    const active = require('../proxy/agent-run-manager').isRunActive;
+    const refs = phase === 'seed' ? {} : JSON.parse(fs.readFileSync(record, 'utf8'));
+    const messages = async () => (await conversation()).messages;
+    const contents = async () => (await messages()).map(m => m.content);
+    const select = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
+    const legacy = implementation === 'legacy';
+    const save = () => {
+        fs.writeFileSync(record, JSON.stringify(refs));
+        fs.writeFileSync(path.join(root, phase + '.ok'), 'ok');
+    };
+    assert.equal(requests.length, 0, 'Startup must not replay a model request');
+    assert.equal(await js('window.electronAPI.store.get("agentYoloMode")'), true);
+    assert.equal(await js('window.electronAPI.store.get("agentResearchMode")'), 'auto');
+    assert.equal(await js('window.electronAPI.store.get("agentWorkspaceRoot")'), workspace);
+    if (!legacy) await until(() => js('document.body.classList.contains("native-agent")'), 'candidate settings');
+    assert.equal(await js(el('nativeSettings') + '.hidden'), legacy);
+
+    if (phase === 'seed') {
+        // Create both Electron-store history and SQLite rows using the real app.
+        refs.row = await js('(async()=>{const {tabs,db}=window.electronAPI;' +
+            'const tab=await tabs.create({title:"Archive",model:"archive"});' +
+            'const c=await db.createConversation(tab.id,"archive","Saved chat");' +
+            'await db.appendMessage(c.id,{role:"user",content:"SQLite history"});return c.id})()');
+        await click('chatWorkflowButton');
+        await send('Earlier chat', 'chat');
+        await click('agentWorkflowButton');
+        await send('Earlier task', 'agent');
+        refs.completed = (await messages()).at(-1).metadata.agentRunId;
+        assert.equal(runs.getRun(refs.completed).implementation, 'legacy');
+        // Pre-M1 rows had no implementation field. Simulate an interrupted
+        // legacy append between its side effect and result checkpoint.
+        runs.updateRun(refs.completed, { implementation: undefined });
+        const owner = (await history()).activeConversationId;
+        const old = runs.createRun({ conversationId: owner, model, backend: 'ollama',
+            messages: [{ role: 'user', content: 'Append one marker' }], workspaceRoot: workspace,
+            autoResumeOnRestart: true, yoloMode: true, sessionPermissionGrants: ['appendFile'] });
+        refs.interrupted = old.id;
+        runs.updateRun(old.id, { implementation: undefined, status: 'running', autoResumeOnRestart: true });
+        runs.appendRunEvent(old.id, { type: 'plan_request', id: 'expired-plan', plan: { summary: 'Append marker', actions: [] } });
+        runs.appendRunEvent(old.id, { type: 'permission_request', id: 'expired', tool: 'appendFile', args: { path: 'log.txt' } });
+        runs.appendRunEvent(old.id, { type: 'tool_call', name: 'appendFile', args: { path: 'log.txt', content: '!' } });
+        fs.appendFileSync(marker, '!');
+        refs.history = await contents();
+        save();
+        console.log('PASS created disposable historical data');
+        return;
+    }
+
+    assert.deepEqual((await js('window.electronAPI.db.loadMessages(' + JSON.stringify(refs.row) + ')')).map(m => m.content), ['SQLite history']);
+    assert.deepEqual(await contents(), refs.history);
+    await until(() => js('document.querySelectorAll(".bot-message").length === ' + refs.history.length / 2),
+        'restored conversation');
+    assert.equal(runs.getRun(refs.completed).implementation, undefined);
+    assert.equal(runs.getRun(refs.completed).status, 'completed');
+    const old = runs.getRun(refs.interrupted);
+    assert.equal(old.status, 'interrupted');
+    assert.equal(old.canResume, true);
+    assert(!active(old.id));
+    assert.equal(runs.readRunEvents(old.id).filter(e => e.type === 'interrupted').length, 1);
+    const replay = await (await fetch('http://127.0.0.1:3456/api/agent/runs/' + old.id + '/stream')).text();
+    const prompts = replay.trim().split('\n').map(line => JSON.parse(line)).filter(e => e.type.endsWith('_request'));
+    assert.equal(prompts.length, 2);
+    assert(prompts.every(e => e.resolved));
+    const item = select('.agent-run-item[data-run-id="' + refs.completed + '"]');
+    await until(() => js('!!' + item), 'historical task');
+    await js(item + '.click()');
+    await until(() => js('document.body.textContent.includes("seed agent reply")'), 'legacy answer');
+    assert.equal(requests.length, 0);
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'start!');
+    if (refs.output) {
+        assert.equal(runs.getRun(refs.output).implementation, 'native');
+        assert.equal(runs.readRunEvents(refs.output).filter(e => e.type === 'file_changed').length, 1);
+        assert.equal((await messages()).filter(m => m.metadata?.agentRunId === refs.output).length, 1);
+    }
+    await click('chatWorkflowButton');
+    await send('Chat after ' + phase, 'chat');
+    assert.equal((await contents()).at(-1), phase + ' chat reply');
+    await click('agentWorkflowButton');
+    if (phase === 'candidate') {
+        setMode('write');
+        await js(el('messageInput') + '.value="Create result.txt";' + el('sendButton') + '.click()');
+        await until(() => js('!!' + select('.agent-perm-allow')), 'fresh one-time approval despite old YOLO');
+        assert(!fs.existsSync(path.join(workspace, 'result.txt')));
+        if (review) {
+            console.log('Check the earlier chat and task. Choose Allow once for result.txt containing ORBIT.');
+            while (await js('!!' + select('.agent-perm-allow'))) await sleep(200);
+        } else await js(select('.agent-perm-allow') + '.click()');
+        await until(ready, 'native answer');
+        refs.output = (await messages()).at(-1).metadata.agentRunId;
+        assert.equal((await contents()).at(-1), 'Written once.');
+        assert.equal(runs.getRun(refs.output).yoloMode, false);
+    } else {
+        await send('New task after ' + phase, 'agent');
+        const id = (await messages()).at(-1).metadata.agentRunId;
+        assert.equal(runs.getRun(id).implementation, implementation);
+        assert.equal((await contents()).at(-1), phase + ' agent reply');
+    }
+    if (phase === 'return') {
+        const before = requests.length;
+        const response = await fetch('http://127.0.0.1:3456/api/agent/runs/' + old.id + '/resume', { method: 'POST' });
+        assert.equal(response.status, 202);
+        await until(() => !active(old.id), 'explicit legacy continuation');
+        const resumed = runs.getRun(old.id);
+        assert.equal(resumed.status, 'completed');
+        assert.equal(resumed.yoloMode, false);
+        assert.deepEqual(resumed.sessionPermissionGrants, []);
+        assert.equal(requests.length, before + 1);
+        assert(requests.at(-1).tools.some(t => t.function.name === 'readFile'));
+        assert.equal(fs.readFileSync(marker, 'utf8'), 'start!');
+    }
+    refs.history = await contents();
+    save();
+    console.log('PASS', phase, 'settings, SQLite, conversation, earlier task, Chat, new Agent task and no automatic execution');
+    if (review) {
+        console.log('Inspect result.txt (ORBIT) and log.txt (start!) in', workspace);
+        console.log({
+            candidate: 'Check Written once. Close this window to test rollback.',
+            rollback: 'Check the earlier replies and rollback agent reply. Close this window to return to native.',
+            return: 'Check the history and return agent reply. Close the window to finish and remove the test files.',
+        }[phase]);
+    }
+}
+
+module.exports = { profile, workspace, implementation, reply, exercise, review };

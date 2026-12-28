@@ -33,6 +33,7 @@ function createRun(body = {}) {
     if (native) {
         body = {
             ...body, autoResumeOnRestart: false, yoloMode: false,
+            structuredTools: process.env.OLLAMABRAH_AGENT_FORMAT === 'json',
             nativeAccess: require('./agent/files').captureAccess(body),
             maxComputeSteps: Math.min(20, Math.max(1, parseInt(body.maxComputeSteps, 10) || 20)),
             sessionPermissionGrants: [], approvedPlans: [], permissionDecisions: [], filesTouched: [],
@@ -52,7 +53,7 @@ function createRun(body = {}) {
         maxSteps: body.maxSteps || null,
         maxComputeSteps: body.maxComputeSteps || body.maxSteps || null,
         executionPolicy: body.executionPolicy || 'run_until_blocked',
-        autoResumeOnRestart: body.autoResumeOnRestart !== false,
+        autoResumeOnRestart: false,
         stepBudget: body.stepBudget || body.maxSteps || null,
         stepsCompleted: body.stepsCompleted || 0,
         lastStep: body.lastStep || 0,

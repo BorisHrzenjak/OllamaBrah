@@ -18,6 +18,7 @@ if (native) args.shift();
 if (args[0] !== '--replay') process.env.OLLAMABRAH_AGENT = native ? 'native' : 'legacy';
 const [backend = 'ollama', model = 'qwen3:fixture', portText] = args;
 const port = Number(portText || 0);
+if (!port) process.env.OLLAMABRAH_AGENT_FORMAT = '';
 const ctx = 8192;
 
 function isolate(profile) {

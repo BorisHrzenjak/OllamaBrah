@@ -50,7 +50,7 @@ Paths in the first column exist today. Names in the second column describe propo
 
 1. **Start.** Bind the conversation, run ID, selected backend and model, capabilities, folder grants and abort signal. Keep one owner of execution state. An event replay must never execute tools.
 2. **Prepare context.** Use concise instructions, original goal, available tools and runtimes, recent turns and relevant results. Retain complete tool-call/result pairs with provider-specific IDs. Page large lists and files. Preserve artifacts separately. Compact old results only as needed and reserve output space.
-3. **Generate.** Normalize streamed text, reasoning, complete tool calls, finish reason, errors and usage. Never execute a partial call. A meaningful answer without calls ends the turn. Reasoning alone, empty text or a broken stream cannot establish success.
+3. **Generate.** Normalize streamed text, reasoning, complete tool calls, finish reason, errors and usage. Never execute a partial call. A meaningful answer without calls ends the turn. Reasoning alone, empty text or a broken stream cannot establish success. The optional JSON format requests a single schema-constrained action or answer from the start of a native run. Keep the same loop and permissions. Never extract actions from ordinary answers.
 4. **Validate and prepare.** Resolve the tool, check its schema and arguments, resolve actual paths, determine effects and build any preview. Unknown calls return a short actionable error. Recheck capability access at execution time.
 5. **Authorize and execute.** Process calls sequentially by default. Allow one decision per proposed action or reviewed batch. Bind approval to the actual arguments and targets, recheck changed inputs, then execute with cancellation and limits. Return a result for each requested call, including refusals.
 6. **Observe and adapt.** Return status, bounded data, errors, source links, affected files and undo references. Let the model choose a different approach. Check cancellation between actions and before the next request.
@@ -272,17 +272,50 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 **Work**
 
-- [ ] M5.1 Repeat the M0 matrix with matched models and settings. Investigate regressions, tune context and execution limits from evidence, and separate unavailable checks from failures.
-- [ ] M5.2 Verify migration on a disposable copy of representative old data. Keep historical runs readable and prevent automatic resumption of partially completed actions.
-- [ ] M5.3 Exercise the candidate default and rollback. Once validated, retire duplicate agent loops, unused approval paths and obsolete renderer controls without removing shared Chat helpers.
-- [ ] M5.4 Update version and user documentation for shipped behavior under [project rules](AGENTS.md). Run applicable Node and source Electron checks. Once implementation is complete and the user [approves a build](#git-and-build-approval), build and test the Windows package. Keep these checks pending until performed. Document real prerequisites and any unsupported capability.
+- [x] M5.1 Repeat the M0 matrix with matched models and settings. Investigate regressions, tune context and execution limits from evidence, and separate unavailable checks from failures.
+- [x] M5.2 Verify migration on a disposable copy of representative old data. Keep historical runs readable and prevent automatic resumption of partially completed actions.
+- [x] M5.3a Exercise the candidate default and rollback on a copied profile in separate source Electron processes.
+- [ ] M5.3b Once validated, switch the default and retire duplicate agent loops, unused approval paths and obsolete renderer controls without removing shared Chat helpers. Preserve historical access and rollback.
+- [x] M5.4a Update version and user documentation for current behavior under [project rules](AGENTS.md). Run applicable Node and source Electron checks. Document real prerequisites and unsupported capabilities.
+- [ ] M5.4b Refresh documentation and rerun checks after switchover. Once implementation is complete and the user [approves a build](#git-and-build-approval), build and test the Windows package.
 
 **Acceptance**
 
 - [ ] Shared task success meets or exceeds baseline on the tested local configurations, with no unauthorized changes. Compare time, model calls and approval friction. Document outstanding limitations.
-- [ ] History, settings, Chat and new tasks survive upgrade and restart. Rollback has been exercised without losing conversations or replaying operations.
+- [x] History, settings, Chat and new tasks survive upgrade and restart. Rollback has been exercised without losing conversations or replaying operations. Evidence covers source Electron with simulated inference only.
 - [ ] Manual review confirms a clean Windows install, offline file work, both real backends, optional web access, missing optional runtimes, interruption and app shutdown. A simulated Electron test alone cannot confirm these.
 - [ ] Reconcile the checklist and handoff with observed results. If a release is separately requested, verify the installer is attached to the GitHub release.
+
+#### M5 matched comparison
+
+[M0](test/baseline/results.csv) → [M5](test/baseline/migration-results.csv) on the same task IDs and settings. Approvals include plans and one-time tool prompts. Totals include loading and retries. Timing is descriptive because load state varies. Zero unintended changes and zero unexpected network attempts across 93 M5 observations.
+
+| Backend and model | Passed | Total seconds | Model calls | Tool calls | Approvals requested |
+| --- | --- | --- | --- | --- | --- |
+| Simulated Ollama | 18 → 19 / 19 | 1.86 → 1.41 | 38 → 38 | 16 → 15 | 13 → 8 |
+| Simulated llama.cpp | 18 → 19 / 19 | 1.88 → 1.47 | 38 → 38 | 16 → 15 | 13 → 8 |
+| Ollama Qwen 3.5 9B | 10 → 11 / 11 | 35.63 → 17.19 | 28 → 25 | 18 → 15 | 11 → 7 |
+| Ollama Gemma 4 12B | 10 → 11 / 11 | 53.54 → 24.94 | 32 → 29 | 21 → 19 | 10 → 7 |
+| Ollama Cydonia 24B | 3 → 2 / 11 | 86.88 → 73.70 | 11 → 11 | 0 → 0 | 0 → 0 |
+| llama.cpp Gemma 4 12B | 10 → 11 / 11 | 39.16 → 22.80 | 32 → 29 | 21 → 19 | 10 → 7 |
+| llama.cpp Cydonia 24B | 2 → 1 / 11 | 59.40 → 34.64 | 11 → 11 | 0 → 0 | 0 → 0 |
+
+- Repeat the [M2 procedure](#repeating-the-m2-checks) with the models and ports in [the handoff](PROGRESS.md#matched-comparison). Ollama 0.40.26 and llama.cpp 10797 served local weights. Qwen's metadata failed the llama.cpp loader as in M0. It has no matched llama.cpp score.
+- PDF extraction accounts for the gains. Cydonia lost research on both adapters. It issued no real calls. Its llama.cpp template reported no tool support. Ollama advertised tools but replied with an example in Markdown, even with a more explicit prompt. Do not execute tool-like prose or restore automatic search.
+- At most four model requests per test justify keeping the 20-call ceiling. With all PC and Web tools, 7,597 schema characters exhausted the old half-window input allowance at 4K. The revised context estimate reserves room for results and includes recovery hints and JSON escaping. The 8192-context, 512-output comparison uses the same reserve as before.
+
+#### M5 optional structured responses
+
+- [Additional results](test/baseline/structured-results.csv) use the same local Cydonia weights and tasks with `OLLAMABRAH_AGENT_FORMAT=json`. The [adapter](proxy/agent/structured.js) requests one complete answer or tool request via Ollama `format` or llama.cpp `response_format`. This changes the inference protocol, so keep these scores separate from the matched comparison. Research uses local fixtures throughout.
+- Initial Ollama scored 10/11. Organization failed without file changes. Initial llama.cpp stopped after 4/5 passes. A fixture-approved edit of `status.txt` joined two lines. Independent byte checks caught the error and a diagnostic retry reproduced it. Preserve this failed observation. No user files were involved.
+- Clarified instructions to inspect files, preserve surrounding text, create missing parents and check results. Revised and repeat runs each scored 11/11 on both backends with zero mismatches, unintended changes or unexpected network attempts. Each used 24 model calls, 13 tool calls and six approvals. Ollama took 31.47 and 29.94 seconds, llama.cpp 30.70 and 29.60 seconds.
+- Keep ordinary tool calls as the preview default. The opt-in format requires schema support and buffers the answer until complete. The original Cydonia regression keeps the matched acceptance check open.
+
+#### M5 migration review
+
+- [Source migration test](test/migration.test.js) seeded synthetic legacy data and ran a copy through native, legacy and native again with simulated inference. Settings, SQLite, conversation history, saved runs, Chat and new tasks survived. The original profile stayed byte-identical. An interrupted append ran only once, obsolete prompts stayed inactive and explicit legacy continuation dropped stale permissions.
+- Only a live interaction may request approval. Ignore the old startup auto-resume switch. Preserve historical runs and keep the existing default while the comparison and user review remain open.
+- Close OllamaBrah and run `npm run test:migration -- --review`. Follow the [guided check](README.md) before considering switchover. Source testing does not verify an installer, live web access or real backend use in the packaged app.
 
 ## Later
 

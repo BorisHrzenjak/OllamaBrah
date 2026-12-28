@@ -1634,7 +1634,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             }
 
-            if (chunk.type === 'permission_request') {
+            if (chunk.type === 'permission_request' && !chunk.resolved) {
                 currentContentDiv = null;
                 currentContentText = '';
                 setLiveStatus('Waiting for your permission to continue...', 'waiting');
@@ -1643,7 +1643,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 focusAgentActionCard(card);
             }
 
-            if (chunk.type === 'plan_request') {
+            if (chunk.type === 'plan_request' && !chunk.resolved) {
                 currentContentDiv = null;
                 currentContentText = '';
                 setLiveStatus('Waiting for your plan approval to continue...', 'waiting');
@@ -7797,7 +7797,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     maxComputeSteps: configuredMaxComputeSteps,
                     executionPolicy: agentConfig?.executionPolicy || 'run_until_blocked',
                     modelTimeouts: agentConfig?.modelTimeouts || null,
-                    autoResumeOnRestart: true,
+                    autoResumeOnRestart: false,
                     workspaceRoot: agentWorkspaceRoot || null,
                     yoloMode: agentYoloMode === true,
                     _researchPolicy: researchPolicy,
