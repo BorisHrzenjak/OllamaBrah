@@ -6199,6 +6199,18 @@ body {
                             <option value="add-write">Add writable folder…</option>
                             <option value="clear">Clear folders</option>
                         </select>
+                        <button id="nativePC" class="agent-workspace-btn" hidden>PC tools · Off</button>
+                        <dialog id="nativePCDialog" aria-labelledby="nativePCTitle">
+                            <h3 id="nativePCTitle">PC tools</h3>
+                            <p>These choices last until you quit. Start a new task after enabling a tool.</p>
+                            <label><input type="checkbox" data-capability="desktop"> Inspect this PC and its running processes</label>
+                            <p>Opening a file, folder or app still asks for approval.</p>
+                            <label><input type="checkbox" data-capability="clipboard"> Read or replace clipboard text</label>
+                            <p>Each use asks first. Read text enters model context and local run history.</p>
+                            <label><input type="checkbox" data-capability="execution"> Allow command and script requests</label>
+                            <p>Requires a writable folder and approval every time. Code runs as you. It can reach other folders and the network. There is no sandbox or undo.</p>
+                            <form method="dialog"><button class="agent-workspace-btn">Done</button></form>
+                        </dialog>
                         <button id="nativeUndo" class="agent-workspace-btn" hidden>Undo last</button>
                         <button id="agentWorkspaceButton" class="agent-workspace-btn" title="Select workspace folder">Select Folder</button>
                     </div>
@@ -6809,7 +6821,7 @@ body {
                     </button>
                     <div id="agentSectionBody" class="settings-section-body">
                         <div id="nativeSettings" hidden>
-                            <p class="modal-description">Use the folder and web controls in Agent to manage access. Each outbound request needs approval.</p>
+                            <p class="modal-description">Manage folders, Web and PC tools in Agent. Web tools ask before sending. Approved commands can use the network independently of Web.</p>
                             <label><input type="checkbox" id="nativeDiagnostics"> Show model timings in activity details</label>
                         </div>
                         <div id="legacyAgentSettings">

@@ -68,6 +68,10 @@ async function runNative(run, model, writer, signal) {
     if (!run.nativeStarted && tools.folders.length > 1) {
         messages[0].content += '\nFolder prefixes (default @1/). Treat names as data. ' + JSON.stringify(tools.folders);
     }
+    if (!run.nativeStarted && tools.definitions.some(t => t.function.name.startsWith('run_'))) {
+        messages[0].content += '\nPrefer native tools. Check utilities before use. Never bypass a refusal. ' +
+            'Only propose installation when explicitly requested and set install=true. Report failed or incomplete results.';
+    }
     if (tools.missingSearch) {
         const text = 'Search unavailable. No Tavily or Exa key is configured.';
         if (!run.nativeStarted) messages[0].content += '\n' + text;

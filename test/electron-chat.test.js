@@ -10,14 +10,16 @@ const path = require('node:path');
 const { app } = require('electron');
 
 const root = path.resolve(__dirname, '..', process.argv.includes('--packaged') ? 'dist/win-unpacked/resources/app.asar' : '.');
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
+const desktop = process.argv.includes('--desktop') && require('./desktop-electron');
+const restart = desktop && process.argv.includes('--restart');
+const home = desktop ? process.env.TEST_PC_PROFILE : fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
 const filesMode = process.argv.includes('--files') || process.argv.includes('--review-files');
 const conversationMode = process.argv.includes('--conversation') || process.argv.includes('--review-conversation');
-const native = conversationMode || filesMode || process.argv.includes('--native') || process.argv.includes('--review-native');
-const review = ['baseline', 'native', 'files', 'conversation'].some(name => process.argv.includes('--review-' + name));
+const native = !!desktop || conversationMode || filesMode || process.argv.includes('--native') || process.argv.includes('--review-native');
+const review = ['baseline', 'native', 'files', 'conversation', 'desktop'].some(name => process.argv.includes('--review-' + name));
 const baseline = native || review || process.argv.includes('--baseline');
 const samples = path.join(home, 'samples');
-const workspace = baseline && require('./baseline/fixtures').seed(samples);
+const workspace = restart ? path.join(samples, 'workspace') : baseline && require('./baseline/fixtures').seed(samples);
 const tasks = baseline && require('./baseline/cases').tasks;
 const fileTasks = {
     batch: ['Create archive, copy notes.md there and move inbox/a.txt there.', 'manage_files', { items: [
@@ -64,6 +66,7 @@ const backend = http.createServer(async (req, res) => {
     for await (const chunk of req) data += chunk;
     requests.push(JSON.parse(data));
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    if (desktop) return json(desktop.simulate(mode, requests.at(-1)));
     if (conversationMode && mode === 'report') {
         const results = requests.at(-1).messages.filter(m => m.role === 'tool');
         const call = (name, args) => json({ message: { tool_calls: [{ function: { name, arguments: args } }] }, done: true });
@@ -147,12 +150,15 @@ async function exercise(wc) {
     };
 
     await until(async () => (await conversation()) && await ready(), 'startup');
+    if (desktop && restart) return desktop.resume({ home, workspace, js, ready, review, requests, until, conversation });
     if (baseline) {
         const { snapshot, compare } = require('./baseline/fixtures');
         const before = snapshot(samples);
         await click('agentWorkflowButton');
         await until(async () => await js(el('agentWorkspacePath') + '.textContent') === workspace, 'test workspace');
         console.log('Inspect this folder before closing OllamaBrah', workspace);
+        if (desktop) return desktop.exercise({ home, workspace, js, ready, review, requests, until, conversation,
+            click, el, proxy, setMode(value) { mode = value; } });
         if (conversationMode) return exerciseConversation({ wc, js, click, el, ready, conversation, history, before, snapshot });
         if (filesMode) {
             const { getRun, readRunEvents } = require(path.join(root, 'proxy/agent-runs'));
@@ -562,7 +568,7 @@ function fail(err) {
     app.exit(1);
 }
 if (!review) setTimeout(() => fail(new Error('Electron test timeout')), 90000);
-if (baseline) app.on('quit', () => fs.rmSync(samples, { recursive: true, force: true, maxRetries: 3 }));
+if (baseline && !desktop) app.on('quit', () => fs.rmSync(samples, { recursive: true, force: true, maxRetries: 3 }));
 app.once('browser-window-created', (_, win) => {
     if (!review) win.hide();
     const wc = win.webContents;
@@ -571,6 +577,8 @@ app.once('browser-window-created', (_, win) => {
         if (level >= 3 && message.startsWith('Uncaught')) fail(new Error(message));
     });
     wc.once('did-finish-load', () => exercise(wc).then(() => {
+        if (desktop && !restart) return; // The first process exits mid-script.
+        if (review && desktop) return console.log('Check once.txt and the final answer, then close OllamaBrah.');
         if (review && conversationMode) return console.log('Check the single report in the original conversation, then close OllamaBrah.');
         if (review) return console.log(filesMode
             ? 'Check that log.txt contains Later edit and the other inputs are unchanged, then close OllamaBrah.'
@@ -593,6 +601,7 @@ probe.listen(3456, '127.0.0.1', () => probe.close(() => backend.listen(0, '127.0
         AGENT_AUTO_RESUME_INTERRUPTED_RUNS: '0', LLAMACPP_MODELS_DIR: path.join(home, 'models')
     });
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+        ...(restart && JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'))),
         ...(baseline && { agentWorkspaceRoot: workspace }),
         lastUsedOllamaModel: model, ollamaApiBaseUrl: url, memoryAutoExtract: true, memoryEnabled: false,
         updateNotificationsEnabled: false, agentResearchMode: filesMode ? 'web' : 'off', agentMemoryMode: 'off', agentSkillsMode: 'manual'

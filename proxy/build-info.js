@@ -31,7 +31,7 @@ function computeSourceHash(root = projectRoot) {
     const files = [];
     const directFiles = ['package.json', 'main.js', 'preload.js', 'whisper_server.py'];
     const sourceDirs = ['proxy', 'renderer'];
-    const extensions = new Set(['.js', '.json', '.html', '.css', '.py']);
+    const extensions = new Set(['.js', '.json', '.html', '.css', '.py', '.ps1']);
 
     for (const rel of directFiles) {
         const fullPath = path.join(root, rel);

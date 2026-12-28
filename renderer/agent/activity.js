@@ -6,6 +6,9 @@ const NativeActivity = (() => {
     const labels = {
         read_file: 'Read', write_file: 'Write', edit_file: 'Edit', list_files: 'List',
         search_files: 'Search files', manage_files: 'Manage files', web_search: 'Search web', read_url: 'Read page',
+        system_info: 'Inspect PC', list_processes: 'List processes', launch_app: 'Launch app', open_item: 'Open item',
+        read_clipboard: 'Read clipboard', write_clipboard: 'Replace clipboard', discover_runtime: 'Find runtime',
+        run_command: 'Run command', run_script: 'Run script',
     };
     function element(tag, className, text) {
         const node = document.createElement(tag);
@@ -144,6 +147,15 @@ const NativeActivity = (() => {
                 case 'tool_result': {
                     clearApproval();
                     let result = e.error ? String(e.result).slice(0, 200) : 'done';
+                    if (['run_command', 'run_script'].includes(e.name)) {
+                        try {
+                            const output = JSON.parse(e.result);
+                            result = output.timedOut ? 'Timed out' : 'Exit ' + output.exitCode;
+                            if (output.invalidOutput) result += ' · invalid UTF-8';
+                            if (output.truncated) result += ' · output shortened';
+                            if (output.stderr) result += ' · ' + output.stderr.slice(0, 200);
+                        } catch { /* The tool returned a plain error or refusal. */ }
+                    }
                     if (e.name === 'manage_files' && !e.error) {
                         // A batch can include successful changes and skipped items.
                         try {

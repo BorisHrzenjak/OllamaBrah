@@ -6,6 +6,40 @@ body:not(.agent-timings) .native-timings {
 }
 
 .native-agent #agentWorkspaceBar { flex-wrap: wrap; }
+#nativePCDialog {
+    margin: auto;
+    max-width: min(440px, 85vw);
+    padding: 22px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+#nativePCDialog::backdrop { background: rgb(0 0 0 / 55%); }
+#nativePCDialog h3 { margin: 0; }
+#nativePCDialog p { margin: 6px 0 18px; font-size: var(--font-size-sm); color: var(--text-secondary); }
+#nativePCDialog label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#nativePCDialog input { accent-color: var(--accent); }
+#nativePCDialog form { text-align: right; }
+#nativePC[data-enabled="true"] { border-color: var(--accent); color: var(--accent); }
+.native-review .agent-perm-args.desktop-preview {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 14px;
+    padding: 12px;
+    white-space: normal;
+    max-height: 42vh;
+}
+.native-review .desktop-preview strong { color: var(--text-primary); }
+.native-review .agent-perm-args.desktop-preview pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font: 13px/1.45 Consolas, monospace;
+}
 .native-agent #agentWorkspaceMeta { flex: 1 1 150px; }
 #nativeGrants:empty { display: none; }
 #nativeGrants {

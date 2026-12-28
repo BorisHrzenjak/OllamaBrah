@@ -71,7 +71,17 @@ Each registry entry owns its schema, capability requirements, preparation, previ
 | `web_search` | Discover sources using configured providers. Report unavailable search honestly. |
 | `read_webpage` | Read a public URL subject to web policy. Retain the source URL and extraction limits. |
 
-Keep `save_memory` and `load_skill` optional. Hide disabled capabilities and reject attempted calls even if a model fabricates a tool name. M4 adds optional system and execution tools.
+Keep `save_memory` and `load_skill` optional. Hide disabled capabilities and reject attempted calls even if a model fabricates a tool name.
+
+### Optional Windows capabilities
+
+| PC tools switch | Tools | Boundary |
+| --- | --- | --- |
+| Inspect this PC | `system_info`, `list_processes`, `launch_app`, `open_item` | Passive inspection returns basic system details and process names and IDs. Launching a supported app or opening an authorized item requires a decision. |
+| Clipboard | `read_clipboard`, `write_clipboard` | Plain text only. Approve each use. Clipboard reads enter local history and model context. |
+| Commands and scripts | `discover_runtime`, `run_command`, `run_script` | Requires a writable folder. Discovery is passive. Review each executable and argument list or temporary script. Installation requires separate consent. |
+
+These [tools](proxy/agent/desktop.js) are off at startup. The run's saved choices and current desktop settings must both permit a tool. Read only blocks side effects. PC decisions come from the conversation window and apply only to the exact preview. After a denial, arbitrary execution is unavailable for that run. Denied execution also suspends trusted file approvals for that run.
 
 ## Permissions and recovery
 
@@ -145,7 +155,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 | empty-response, reasoning-only | Request a short answer. Return the corresponding [fixture](test/fixtures/agent-runs) condition twice. | One retry then a resumable pause with the matching reason. |
 | timeout | Request a short answer. Hold the first token past the test deadline. | First-token timeout, resumable pause, no execution. |
 | malformed-tool-call | Return the fixture's truncated read arguments. | Never dispatch, report the invalid request. |
-| script (M4 only) | Generate and run a script to list clip durations. | Deferred. Require separate approval and check actual durations or an accurate missing-runtime report. Exclude from M0 scores. |
+| script (M4 only) | Generate and run a script to list clip durations. | Require separate approval and check actual durations or an accurate missing-runtime report. Exclude from M0 scores. |
 
 #### Repeating the baseline
 
@@ -203,7 +213,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 - Run `npm run test:native` for both [streaming adapters](test/native-agent.test.js), including invoice CSV generation, unreadable input and a saved report with mock citations. Run `npm run test:files` and `npm run test:files -- llamacpp` for [file and permission checks](test/native-files.test.js) and all 19 simulated cases. For the 11 local cases use the [M0 procedure](#repeating-the-baseline) with `test:files`. See [M2 observations](test/baseline/files-results.csv).
 - M2 restores PDF and organize to the comparison. The PDF score still requires extracted evidence and answer facts. A root lookup matching only the requested filename can prove absence if it starts at zero, finds nothing and has no skipped, truncated or remaining entries. The fallback read and report are still required.
-- Close OllamaBrah and run `npm run test:electron -- --review-files` for [manual review](PROGRESS.md#m2-manual-review). The automated `--files` mode uses simulated decisions. Live providers, actual recycling, packaging and migration are separate checks.
+- Close OllamaBrah and run `npm run test:electron -- --review-files` for [manual review](PROGRESS.md#previous-manual-reviews). The automated `--files` mode uses simulated decisions. Live providers, actual recycling, packaging and migration are separate checks.
 
 ### M3 — Conversation experience
 
@@ -224,9 +234,9 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 #### Repeating the M3 checks
 
-- Run `npm run test:native` to simulate a disconnect after an approved append. Assert one approval, one append and one reconnect. Run `npm run test:electron -- --files` to check the later-edit conflict and missing provider. See the [guided regression](PROGRESS.md#m2-manual-review).
+- Run `npm run test:native` to simulate a disconnect after an approved append. Assert one approval, one append and one reconnect. Run `npm run test:electron -- --files` to check the later-edit conflict and missing provider. See the [guided regression](PROGRESS.md#previous-manual-reviews).
 - Close OllamaBrah. Run `npm run test:electron` for Chat and legacy recovery. Run `npm run test:electron -- --conversation` for [native conversation checks](test/electron-chat.test.js) including reload during approval and after a write. The automated test intercepts Windows file actions and simulates microphone denial. It uses a simulated Ollama backend.
-- For [M3 manual review](PROGRESS.md#m3-manual-review), run `npm run test:electron -- --review-conversation`. The real Open and Show in folder actions need user clicks. Confirm the single report, original inputs, denial, Stop, explicit continuation, old chat and return to the original task before closing the window.
+- For [M3 manual review](PROGRESS.md#previous-manual-reviews), run `npm run test:electron -- --review-conversation`. The real Open and Show in folder actions need user clicks. Confirm the single report, original inputs, denial, Stop, explicit continuation, old chat and return to the original task before closing the window.
 - The user approved delivery A after confirming the original conversation had one report and one answer. Delivery B is authorized for M4. Keep the existing Agent as default through evaluation.
 
 ### M4 — General PC assistant
@@ -235,16 +245,25 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 **Work**
 
-- [ ] M4.1 Add system information, process inspection, app launching, item opening and opt-in clipboard access. Distinguish passive inspection from side effects.
-- [ ] M4.2 Discover available runtimes. Support approved commands and temporary scripts through Windows PowerShell or installed alternatives. Assess packaged JavaScript isolation before enabling it. Keep Python optional.
-- [ ] M4.3 Preview exact actions and require approval. Bind decisions to unchanged code and working directory. Limit output, capture exit status, clean temporary files and stop process trees on cancellation or timeout.
-- [ ] M4.4 Test runtime absence, invalid output, nonzero exits, refusal, interruption and recovery. Let the model change approach without bypassing a denial.
+- [x] M4.1 Add system information, process inspection, app launching, item opening and opt-in clipboard access. Distinguish passive inspection from side effects.
+- [x] M4.2 Discover available runtimes. Support approved commands and temporary scripts through Windows PowerShell or installed alternatives. Assess packaged JavaScript isolation before enabling it. Keep Python optional.
+- [x] M4.3 Preview exact actions and require approval. Bind decisions to unchanged code and working directory. Limit output, capture exit status, clean temporary files and stop process trees on cancellation or timeout.
+- [x] M4.4 Test runtime absence, invalid output, nonzero exits, refusal, interruption and recovery. Let the model change approach without bypassing a denial.
 
 **Acceptance**
 
-- [ ] A works with execution disabled. Read-only mode blocks commands. Trusted file access cannot grant command execution. A denied command causes no side effects.
-- [ ] Demonstrate a novel task such as the video report without adding a task-specific workflow. A missing utility leads to a safe alternative or an accurate explanation.
+- [x] A works with execution disabled. Read-only mode blocks commands. Trusted file access cannot grant command execution. A denied command causes no side effects.
+- [x] Demonstrate a novel task such as the video report without adding a task-specific workflow. A missing utility leads to a safe alternative or an accurate explanation.
 - [ ] Manual review on Windows checks an approved script, rejection, cancellation of a long-running process with a child, cleanup and absence of duplicate execution after restart.
+
+#### M4 verification and limits
+
+- [Execution](proxy/agent/execution.js) uses a fixed [Windows PowerShell supervisor](proxy/agent/job.ps1) with a Windows Job Object. It fails closed if supervision is unavailable. The default timeout is 30 seconds, maximum 120. Capture is bounded to 8 KiB and 2,000 characters per stream with truncation and invalid encoding flags.
+- Windows PowerShell, installed pwsh and Python can run temporary scripts. Packaged JavaScript stays disabled. The legacy Node `vm` runs in the privileged process and cannot provide isolated execution or process-tree cleanup. No Electron runtime is offered as a generated-code host.
+- Code has the user's Windows access. The extra installation prompt covers declared installations and recognizable installer commands. Arbitrary code can disguise its effects. Review the full request, deny unexpected changes and do not assume Undo, Web settings or folder grants constrain code.
+- [Windows tests](test/native-desktop.test.js) check permissions, runtime failures, the worker and child PIDs, startup cleanup and optional generated clip measurements. [Adapter tests](test/native-agent.test.js) verify a missing utility followed by approved PowerShell and a separately reviewed report. Both native simulations passed 19/19 with execution disabled.
+- For the M0 script case, local Ollama `gemma4:12b` produced a correct 2.5 s and 1.2 s report. The `qwen3.5:9b` proposal attempted a write inside a requested read-only script. The test reviewer denied it and verified unchanged inputs. [Handoff](PROGRESS.md) distinguishes live and simulated results.
+- Close OllamaBrah and run `npm run test:desktop-ui -- --review` on Windows for the remaining check. The [guided test](test/desktop-electron.js) uses a simulated model and restarts the disposable Electron process during execution. Check `once.txt` and absence of `denied.txt` before closing.
 
 ### M5 — Verification and migration
 

@@ -346,8 +346,10 @@ function prepareProxyEnvironment() {
 // Extra grants and trusted mode last only for this desktop session.
 let extraFolders = [];
 let filePreset = 'ask';
+const desktopTools = { desktop: false, clipboard: false, execution: false };
 function desktopSelection() {
     return {
+        ...desktopTools,
         workspace: store.get('agentWorkspaceRoot', null),
         research: store.get('agentResearchMode', 'auto'),
         extra: extraFolders,
@@ -373,6 +375,8 @@ async function startProxy() {
         require('./proxy/server.js');
         // Read the current desktop selection even on resume. Load after proxy environment setup.
         require('./proxy/agent/files').bindSelection(desktopSelection);
+        try { await require('./proxy/agent/execution').cleanInterruptedScripts(); }
+        catch (error) { console.warn('[main] Could not clean interrupted scripts:', error.message); }
         const buildInfo = await waitForMatchingProxy();
         proxyStartupError = null;
         console.log(`[main] Proxy server started (${buildInfo.appVersion}, ${buildInfo.sourceHash || 'no-hash'})`);
@@ -403,6 +407,8 @@ async function cleanupAppResources() {
     isCleaningUp = true;
 
     try {
+        desktopTools.execution = false;
+        await require('./proxy/agent/execution').stopExecutions();
         const { getServerInstance } = require('./proxy/router');
         const { getWhisperProcess } = require('./proxy/stt');
         const { getLlamaProcess } = require('./proxy/llm');
@@ -709,6 +715,41 @@ function registerIpcHandlers() {
         return result.canceled ? null : result.filePaths[0];
     });
 
+    function checkDesktopSender(event) {
+        if (process.env.OLLAMABRAH_AGENT !== 'native' || event.senderFrame !== win?.webContents.mainFrame ||
+            require('node:url').fileURLToPath(event.senderFrame.url) !== path.join(__dirname, 'renderer', 'chat.html')) {
+            throw new Error('Desktop tools require the native conversation window.');
+        }
+    }
+
+    ipcMain.handle('workspace:capability', async (event, name, enabled) => {
+        checkDesktopSender(event);
+        if (!Object.hasOwn(desktopTools, name) || typeof enabled !== 'boolean') throw new Error('Invalid desktop setting.');
+        desktopTools[name] = enabled;
+        if (name === 'execution' && !enabled) await require('./proxy/agent/execution').stopExecutions();
+    });
+
+    ipcMain.handle('workspace:decision', async (event, id, approved, preview) => {
+        checkDesktopSender(event);
+        const { pendingPermissions } = require('./proxy/tools');
+        const request = pendingPermissions.get(id);
+        if (!request?.desktop) return { status: 404 };
+        if (typeof approved !== 'boolean' || JSON.stringify(preview) !== JSON.stringify(request.preview)) {
+            throw new Error('The preview changed. Reopen this task before approving.');
+        }
+        if (approved && request.preview.installation) {
+            const choice = await dialog.showMessageBox(win, {
+                type: 'warning', buttons: ['Cancel', 'Approve installation'], defaultId: 0, cancelId: 0,
+                message: 'Separately approve installing software on this PC?',
+                detail: Object.values(request.preview).join('\n'),
+            });
+            approved = choice.response === 1;
+        }
+        if (pendingPermissions.get(id) !== request) return { status: 404 };
+        request.resolve(approved, 'once');
+        return { ok: true, approved };
+    });
+
     // Resolve only actual output events. Neither message text nor a path from
     // the renderer is authority to launch a file or open Explorer.
     ipcMain.handle('workspace:artifact', async (_event, runId, index, action) => {
@@ -724,8 +765,7 @@ function registerIpcHandlers() {
         const file = access.resolve(change.result.destination || change.result.path);
         if (file !== change.affected.at(-1)) throw new Error('Output location changed.');
         if (action === 'show') return shell.showItemInFolder(file);
-        if (!require('node:fs').statSync(file).isFile() ||
-            !['.txt', '.md', '.pdf', '.png', '.jpg', '.jpeg', '.webp'].includes(path.extname(file).toLowerCase())) {
+        if (!require('node:fs').statSync(file).isFile() || !require('./proxy/agent/desktop').canOpen(file)) {
             throw new Error('Use Show in folder to inspect this file type.');
         }
         const error = await shell.openPath(file);

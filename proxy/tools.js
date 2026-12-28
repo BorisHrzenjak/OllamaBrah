@@ -749,11 +749,11 @@ async function requestPermission(res, tool, args, risk, sessionPermissions) {
 }
 
 // Without a legacy grant map this is always a single, explicit decision.
-function promptPermission(res, tool, args, risk, sessionPermissions) {
+function promptPermission(res, tool, args, risk, sessionPermissions, desktop = false) {
     const onceOnly = !sessionPermissions;
     const id = onceOnly ? crypto.randomUUID() : generatePermissionId();
     res.write(JSON.stringify({ type: 'permission_request', id, tool, args, risk, runId: res.runId || null,
-        ...(onceOnly && { onceOnly: true }) }) + '\n');
+        ...(onceOnly && { onceOnly: true }), ...(desktop && { desktop: true }) }) + '\n');
 
     return new Promise((resolve, reject) => {
         let keepaliveInterval;
@@ -792,6 +792,8 @@ function promptPermission(res, tool, args, risk, sessionPermissions) {
         pendingPermissions.set(id, {
             runId: res.runId || null,
             onceOnly,
+            desktop,
+            preview: desktop ? args : null,
             resolve: (approved, scope) => {
                 if (settled) return;
                 if (onceOnly) scope = 'once';
@@ -1437,6 +1439,7 @@ function handleAgentPermission(req, res) {
     const { id, approved, scope = 'once' } = req.body || {};
     const pending = pendingPermissions.get(id);
     if (!pending) return res.status(404).json({ error: 'No pending permission with that id' });
+    if (pending.desktop) return res.status(403).json({ error: 'Use the desktop approval card.' });
     if (pending.onceOnly && (scope !== 'once' || typeof approved !== 'boolean')) {
         return res.status(400).json({ error: 'A single approval or denial is required.' });
     }

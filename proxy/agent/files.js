@@ -37,7 +37,7 @@ function inside(root, target) {
 
 function allowed(target) {
     const profile = process.env.USER_DATA_PATH || process.cwd();
-    return isPathAllowed(target) && !['agent-undo', 'agent-runs', 'config.json', '.env', 'ollamabrah.db']
+    return isPathAllowed(target) && !['agent-undo', 'agent-runs', 'agent-temp', 'config.json', '.env', 'ollamabrah.db']
         .some(entry => inside(path.join(profile, entry), target));
 }
 
@@ -46,7 +46,8 @@ function allowed(target) {
 function selection(body) {
     const live = getSelection?.() || { workspace: body.workspaceRoot, research: body._researchPolicy };
     const roots = live.workspace ? [{ path: live.workspace, readOnly: !!live.readOnly }, ...(live.extra || [])] : [];
-    return { roots, preset: live.preset || 'ask', research: live.research };
+    return { roots, preset: live.preset || 'ask', research: live.research,
+        desktop: live.desktop === true, clipboard: live.clipboard === true, execution: live.execution === true };
 }
 
 function captureAccess(body) {
@@ -109,12 +110,14 @@ function accessFor(body) {
     }
     const canWrite = () => valid() && grants.some(g => writable(g.path));
     const trusted = () => saved.preset === 'trusted' && live().preset === 'trusted';
+    const permits = capability => saved[capability] === true && live()[capability] === true;
+    const readOnly = () => saved.preset === 'read' || live().preset === 'read';
     const folders = grants.map((g, i) => '@' + (i + 1) + '/ ' + path.basename(g.path) +
         (writable(g.path) ? ' (writable)' : ' (read only)'));
     // Scans check the live desktop selection once per synchronous chunk.
     // Each entry still gets its own canonical path and blocked-path checks.
     return { resolve, scanEntry: name => resolvePath(name, 'read'), valid, canWrite, trusted, web, folders,
-        workspace: grants[0]?.path, research: saved.research };
+        workspace: grants[0]?.path, research: saved.research, permits, readOnly, writable };
 }
 
 function readText(file) {

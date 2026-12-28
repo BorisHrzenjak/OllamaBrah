@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         pickFolder: () => ipcRenderer.invoke('workspace:pickFolder'),
         native: (action, undoId) => ipcRenderer.invoke('workspace:native', action, undoId),
         artifact: (runId, index, action) => ipcRenderer.invoke('workspace:artifact', runId, index, action),
+        capability: (name, enabled) => ipcRenderer.invoke('workspace:capability', name, enabled),
+        decide: (id, approved, preview) => ipcRenderer.invoke('workspace:decision', id, approved, preview),
     },
 
     on:  (ch, cb) => ipcRenderer.on(ch, (_e, ...a) => cb(...a)),

@@ -71,8 +71,8 @@ const server = http.createServer(async (req, res) => {
 const answer = { content: 'Finished.' };
 const write = (path, content) => ({ name: 'write_file', args: { path, content } });
 const read = path => ({ name: 'read_file', args: { path } });
-async function until(test) {
-    for (let i = 0; i < 500; i++) {
+async function until(test, retries = 500) {
+    for (let i = 0; i < retries; i++) {
         const value = test();
         if (value) return value;
         await delay(5);
@@ -317,6 +317,35 @@ async function exercise() {
         await finish(legacy);
         assert(requests[1].tools.some(t => t.function.name === 'readFile'));
         console.log('PASS native streaming, settings, sequencing, permissions, replay, budget and routing', backend);
+        if (process.platform === 'win32') {
+            native.bindSelection(() => ({ workspace, execution: true }));
+            const unavailable = 'ollamabrah-fixture-missing';
+            const output = 'sizes-' + backend + '.txt';
+            const size = fs.statSync(file('notes.md')).size;
+            const code = 'Write-Output ("notes.md " + (Get-Item -LiteralPath notes.md).Length)';
+            const pc = start([
+                { calls: [{ name: 'discover_runtime', args: { program: unavailable } }] },
+                { calls: [{ name: 'run_script', args: { runtime: 'powershell', code, purpose: 'Read length in bytes' } }] },
+                { calls: [write(output, 'notes.md ' + size)] }, answer,
+            ], { messages: [{ role: 'user', content: 'If the utility is missing, use PowerShell to report the byte size of notes.md.' }] });
+            const prompt = await pending(pc);
+            assert.equal(prompt.tool, 'run_script');
+            assert.equal(JSON.parse(requests[1].messages.at(-1).content).executable, null);
+            tools.pendingPermissions.get(prompt.id).resolve(true, 'once');
+            const save = await until(() => {
+                const next = manager.getRun(pc).pendingPermission;
+                return next?.tool === 'write_file' && next;
+            }, 2000);
+            const measured = JSON.parse(requests[2].messages.at(-1).content);
+            assert.equal(measured.exitCode, 0);
+            assert.equal(measured.stdout.trim(), 'notes.md ' + size);
+            grant(save.id, true);
+            assert.equal((await finish(pc)).status, 'completed');
+            assert.equal(fs.readFileSync(file(output), 'utf8'), measured.stdout.trim());
+            fs.unlinkSync(file(output));
+            native.bindSelection(null);
+            console.log('PASS simulated missing utility, approved PowerShell fallback and measured report', backend);
+        }
     }
 
     const signal = new AbortController().signal;

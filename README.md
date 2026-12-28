@@ -8,9 +8,9 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 
 ---
 
-## What's New - v1.24.0
+## What's New - v1.25.0
 
-- **Native Agent preview.** Review changes inline, follow live activity, and open or undo supported outputs from the conversation. Agent Runs returns to the original task. Reload reconnects to ongoing work and interrupted tasks wait for Continue. The existing Agent remains the default.
+- **Optional Windows PC tools in the native Agent preview.** Inspect running processes, open items, use clipboard text or review a command or script before it runs. The switches start off and reset when you quit. The existing Agent remains the default.
 
 ---
 
@@ -66,7 +66,8 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - Agent preserves tool call and result pairs across steps. It stops repeated batches, repeated unsuccessful steps and extended search-only loops, then requests a final answer without tools. Its default output limit is 4,096 tokens per model call. Explicit Max Tokens settings take priority.
 - **Built-in skills** include deep research, file organization, terminal help, and web extraction.
 - **Default Agent controls** — pick research mode (`Off / Web / Deep / Auto`), memory mode (`Off / Inject / Inject + Save`), and skills mode (`Auto / Manual`)
-- **Native Agent preview** — list, read, search, write and edit files, manage folders and files in batches, discover sources and read pages. The preview uses up to 20 model calls including retries before offering continuation. It ignores legacy YOLO and session grants. Memory, skills and general commands remain unavailable in this preview.
+- **Native Agent preview** — list, read, search, write and edit files, manage folders and files in batches, discover sources and read pages. The preview uses up to 20 model calls including retries before offering continuation. It ignores legacy YOLO and session grants. Memory and skills remain unavailable in this preview.
+- **PC tools in the preview** — enable system inspection, clipboard text and command execution independently on Windows. Commands and scripts require a writable working folder and one-time approval, even with trusted file access.
 - **Coding-oriented agent tools** — targeted file range reads, codebase search, globbing, in-file replace, single-file patch application, and file system helpers for repo work
 - **Per-run tool cache** — search, glob, and directory results are cached per run and auto-invalidated on writes to avoid redundant rescans
 - **Agent Runs** — reopen the original conversation and inspect a saved task. If the run belongs to a different model, select that model first.
@@ -158,6 +159,18 @@ Select Agent and choose a disposable workspace inside your allowed folders. With
 - **Offline documents.** The preview accepts PDFs and images up to 8 MiB. It extracts up to 40 PDF pages. Image and scan recognition uses existing English data in the app profile's `tesseract-cache/eng.traineddata`. For PDFs without text, OCR covers up to 10 pages. Missing data is reported without a download.
 - **Research.** Web prefers Tavily and Deep prefers Exa. Either can use the other configured provider. Review the provider and query before sending. Reading a known public URL forwards it to Jina Reader with separate approval, even without a search key. Auto and Off disable both actions. Local tasks need no key.
 
+**Use PC tools on Windows**
+
+In Agent, open **PC tools** beside the folder controls. Enable only the capabilities you need, click **Done** and start a new task. Quitting resets all three switches.
+
+- **Inspect this PC** exposes basic system details, process names and IDs. Launching Notepad, Calculator or Paint and opening an authorized folder or supported file asks first.
+- **Clipboard** asks before each read or replacement. Read text goes to the selected model and local run history. Keep secrets off the clipboard.
+- **Commands and scripts** require Windows PowerShell for process supervision. Installed PowerShell 7 and Python are optional script runtimes. Read only blocks execution. Check the code, command, folder, timeout and purpose before choosing **Allow once**. For example, ask the agent to list the durations of local clips with an installed utility and save a report.
+
+**Approved code runs as your Windows account.** It can access files outside the selected folders, change the PC and use the network even with Web off. There is no sandbox or undo. Commands, scripts and limited output enter local run history and model context. Deny unfamiliar code. Installation requires separate consent. The app asks again for declared or recognized installs, but arbitrary code can hide an installation.
+
+Stop ends the supervised process tree. The default timeout is 30 seconds, with a maximum of 120. Changes already made can remain. After an interruption inspect the workspace before choosing **Continue**. An uncertain command is never rerun automatically.
+
 **Run tests**
 ```bash
 npm test
@@ -167,6 +180,8 @@ npm run test:comparison
 npm run test:comparison -- llamacpp
 npm run test:files
 npm run test:files -- llamacpp
+npm run test:desktop
+npm run test:desktop-ui
 npm run test:electron
 npm run test:electron -- --native
 npm run test:electron -- --files
@@ -174,6 +189,8 @@ npm run test:electron -- --conversation
 ```
 
 Close OllamaBrah before the Electron suite so port 3456 is available. It uses a temporary profile and a simulated local model. To try the guided conversation check with real file buttons, run `npm run test:electron -- --review-conversation` and follow the terminal prompts. The sample folder is removed on exit. After building, run `npm run test:electron -- --packaged` to check the packaged app archive.
+
+On Windows, `npm run test:desktop` runs real temporary processes. The optional clip check uses installed FFmpeg and ffprobe. For guided review, run `npm run test:desktop-ui -- --review`. Follow the terminal prompts for approval, denial and Stop. The test restarts its own Electron process mid-script. Choose Continue once, then check `once.txt` contains only `FIRST` and `SECOND` on separate lines and `denied.txt` is absent before closing the test window.
 
 **Build a distributable**
 ```bash
@@ -183,8 +200,8 @@ Produces a Windows installer in `/dist`.
 
 **Publish a release**
 ```bash
-git tag -a v1.24.0 -m "Your version notes here"
-git push origin v1.24.0
+git tag -a v1.25.0 -m "Your version notes here"
+git push origin v1.25.0
 ```
 The GitHub Actions release workflow builds the installer and uploads it to the matching GitHub Release automatically.
 

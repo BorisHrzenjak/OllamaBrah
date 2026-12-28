@@ -30,7 +30,11 @@ function validate({ properties, required }, args) {
         const field = properties[key];
         if (field.type === 'array') {
             check(Array.isArray(value) && value.length >= field.minItems && value.length <= field.maxItems, 'Invalid batch size.');
-            for (const item of value) validate(field.items, item);
+            for (const item of value) {
+                if (field.items.type === 'string') {
+                    check(typeof item === 'string' && item.length <= field.items.maxLength, 'Invalid argument: ' + key);
+                } else validate(field.items, item);
+            }
             continue;
         }
         const valid = field.type === 'integer' ? Number.isSafeInteger(value) && value >= field.minimum && value <= (field.maximum ?? Number.MAX_SAFE_INTEGER)
@@ -117,6 +121,10 @@ function createTools(run, writer, signal, report = () => {}) {
         return { source, text: text.slice(0, 4000), truncated: text.length > 4000 };
     });
 
+    if (process.platform === 'win32' && ['desktop', 'clipboard', 'execution'].some(access.permits)) {
+        require('./desktop').registerDesktop({ register, schema, string, access, signal, writer, denied });
+    }
+
     async function dispatch({ name, args }) {
         if (name === 'web_search' && hasWeb() && !provider) {
             throw new Error('Search unavailable. No Tavily or Exa key is configured. A known public URL can be read separately.');
@@ -129,13 +137,13 @@ function createTools(run, writer, signal, report = () => {}) {
         recheck();
         validate(tool.definition.function.parameters, args);
 
-        async function approve(preview, target, allowTrust = false) {
+        async function approve(preview, target, allowTrust = false, desktop = false) {
             recheck();
-            const keys = [target].flat().map(value => (Array.isArray(target) ? 'change' : name) + ':' +
+            const keys = desktop ? [target] : [target].flat().map(value => (Array.isArray(target) ? 'change' : name) + ':' +
                 (process.platform === 'win32' ? value.toLowerCase() : value));
             check(!keys.some(key => denied.has(key)), 'User denied');
-            if (allowTrust && access.trusted()) return 'trusted';
-            const allowed = await promptPermission(writer, name, preview, 'high');
+            if (allowTrust && access.trusted() && !denied.has('execution')) return 'trusted';
+            const allowed = await promptPermission(writer, name, preview, desktop ? 'critical' : 'high', null, desktop);
             if (!allowed) keys.forEach(key => denied.add(key));
             check(allowed, 'User denied');
             recheck();

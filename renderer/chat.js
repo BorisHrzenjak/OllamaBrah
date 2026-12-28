@@ -469,6 +469,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const nativeAccess = document.getElementById('nativeAccess');
     const nativeUndo = document.getElementById('nativeUndo');
+    const nativePC = document.getElementById('nativePC');
+    const pcDialog = document.getElementById('nativePCDialog');
+    const pcControls = pcDialog.querySelectorAll('[data-capability]');
+    nativePC.onclick = () => pcDialog.showModal();
+    for (const input of pcControls) {
+        input.onchange = async () => {
+            input.disabled = true;
+            try { await window.electronAPI.workspace.capability(input.dataset.capability, input.checked); }
+            catch (error) { alert(error.message); }
+            finally { await refreshNativeAccess(); input.disabled = false; }
+        };
+    }
     let nativeRoots = [];
     const diagnostics = document.getElementById('nativeDiagnostics');
     diagnostics.checked = localStorage.getItem('nativeDiagnostics') === 'true';
@@ -487,6 +499,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.querySelector('#agentResearchBtn .agent-ctrl-name').textContent = 'Web';
             setAgentResearchMode(agentResearchMode, { persist: false });
             nativeAccess.hidden = nativeUndo.hidden = false;
+            nativePC.hidden = false;
+            const active = [];
+            for (const input of pcControls) {
+                const capability = input.dataset.capability;
+                input.checked = !!state[capability];
+                if (input.checked) active.push(capability);
+            }
+            nativePC.dataset.enabled = String(active.length > 0);
+            nativePC.textContent = 'PC tools · ' + (active.length || 'Off');
+            nativePC.title = active.length ? 'Enabled for this session · ' + active.join(', ') : 'Enable optional PC tools';
             nativeAccess.value = state.preset;
             nativeRoots = [state.workspace, ...state.extra.map(g => g.path)];
             agentWorkspaceRoot = state.workspace;
@@ -766,7 +788,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         card.style.borderColor = borderColor;
 
         const args = chunk.args || {};
-        const argsLines = Object.entries(args)
+        const argsLines = chunk.desktop ? '' : Object.entries(args)
             .filter(([key]) => !(chunk.onceOnly && key === 'content' && args.diff?.includes('@@ ')))
             .map(([key, value]) => {
                 if (chunk.onceOnly && key === 'diff' && value.includes('\n@@ ')) {
@@ -802,7 +824,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         header.append(headerIcon, headerTool, headerRisk);
         card.appendChild(header);
 
-        if (argsLines) {
+        if (chunk.desktop) {
+            const fields = document.createElement('div');
+            fields.className = 'agent-perm-args desktop-preview';
+            for (const [key, value] of Object.entries(args)) {
+                const heading = document.createElement('strong');
+                heading.textContent = key.toUpperCase();
+                const text = document.createElement('pre');
+                text.textContent = value;
+                fields.append(heading, text);
+            }
+            card.appendChild(fields);
+        } else if (argsLines) {
             const argsPre = document.createElement('pre');
             argsPre.className = 'agent-perm-args';
             argsPre.textContent = argsLines;
@@ -877,11 +910,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 [allowBtn, sessionBtn, denyBtn].forEach(b => b.disabled = true);
                 clearInterval(countdownInterval);
                 try {
-                    const response = await fetch(`${PROXY_BASE}/api/agent/permission`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ id: chunk.id, approved, scope })
-                    });
+                    const response = chunk.desktop
+                        ? await window.electronAPI.workspace.decide(chunk.id, approved, chunk.args)
+                        : await fetch(`${PROXY_BASE}/api/agent/permission`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ id: chunk.id, approved, scope })
+                        });
+                    if (chunk.desktop) approved = response.approved;
                     if (response.status === 404) {
                         btnRow.textContent = 'This request is no longer pending.';
                         countdownEl.remove();
