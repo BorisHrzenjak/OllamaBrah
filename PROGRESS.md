@@ -14,7 +14,7 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Next action
 
-With OllamaBrah closed, have the user rerun `npm run test:migration -- --review`. Approve once, preserve the files and use the app's top-right X after each PASS. Leave the terminal open and do not use Undo.
+With OllamaBrah closed, have the user rerun `npm run test:migration -- --review`. Keep the terminal open. Choose **Allow once** for result.txt, then use the blue buttons **Next**, **Next**, **Finish review** in the three windows.
 
 ## M5 migration
 
@@ -24,10 +24,10 @@ With OllamaBrah closed, have the user rerun `npm run test:migration -- --review`
 - [Startup](proxy/llm.js) no longer honors `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1`. An interrupted append stayed idle and `log.txt` remained `start!`. Only explicit continuation requested inference.
 - [Event replay](proxy/agent-run-manager.js) marked expired plan and permission requests resolved. Legacy continuation used legacy tools without stale session or YOLO grants.
 - First review required restoring a hidden candidate window. Verified ORBIT and start! in that run. The [Electron harness](test/electron-chat.test.js) now checks visibility before asking for input (`2a0861f`).
-- The user confirmed selecting **Undo last** in one guided run and **Undo** in another after candidate PASS. Both removed the approved `result.txt` and stopped the test as expected. Neither reached the switch to the previous Agent. Manual rollback and return remain pending.
-- [Migration prompts](test/migration.test.js) now distinguish automatic Agent switching from file Undo. Check both file contents before PASS, then compare the workspace and original profile after every close. A missing output after PASS gets specific guidance.
-- Node 24.15.0 ran `node --check test/migration.test.js`, `npm run test:migration` and `npm run test:electron -- --files` successfully. All four migration phases, separate Undo, denial and conflict passed. An inline Node mock confirmed a missing output after PASS stops before rollback. No app or version change.
-- Check “rollback agent reply” then “return agent reply” with history intact. Inspect `result.txt` and `log.txt` before the final close removes the disposable data.
+- The user confirmed using Undo or Undo last after candidate PASS because the instructions were unclear. Removing the required output stopped the test before rollback. Manual rollback and return remain pending.
+- The [migration harness](test/migration.test.js) now displays a test-only step and blue button after each successful phase. These buttons use the app's title-bar Close handler. Each phase checks both files, then the parent compares the workspace and original profile after every close.
+- Node 24.15.0 ran `node --check test/migration.test.js`, `node --check test/electron-chat.test.js`, `npm run test:migration` and `npm run test:electron -- --files` successfully. Automated Electron checked button positions and activated each new control. Both restarts, final byte checks and separate Undo, denial and conflict tests passed. No production app or version change.
+- Check “Written once.”, “rollback agent reply” and “return agent reply” with history intact. The test verifies both files automatically. Optional inspection must happen before Finish review removes the disposable data.
 - Expect `PASS original profile byte-identical, only the approved output added`. This tests switching implementations in source, not downgrading an installed app.
 
 ## M4 manual review

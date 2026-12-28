@@ -207,7 +207,13 @@ Close OllamaBrah before the Electron suite so port 3456 is available. It uses a 
 
 On Windows, `npm run test:desktop` runs real temporary processes. The optional clip check uses installed FFmpeg and ffprobe. For guided review, run `npm run test:desktop-ui -- --review`. Follow the terminal prompts for approval, denial and Stop. The test restarts its own Electron process mid-script. Choose Continue once, then check `once.txt` contains only `FIRST` and `SECOND` on separate lines and `denied.txt` is absent before closing the test window.
 
-For a guided source migration check, close OllamaBrah and run `npm run test:migration -- --review`. It opens a copy of a synthetic profile in three successive windows using a simulated model. Approve `result.txt` once. Leave both files unchanged throughout the test. **Do not click Undo or Undo last.** Check that the conversation, `ORBIT` in `result.txt` and `start!` in `log.txt` survive each restart. After each PASS, close only the app using the top-right X. Keep the terminal open. The test automatically switches to the previous Agent and then back to the preview. Closing the last window removes the temporary profile.
+For a guided source migration check, close OllamaBrah and run `npm run test:migration -- --review`. Keep the terminal open. Three windows use a disposable profile and a simulated model. Use the blue button at the bottom of each window to advance.
+
+1. Choose **Allow once** for `result.txt`. Check “Written once.” and click **Next**. Leave the file in place.
+2. The previous Agent opens. Check earlier messages and “rollback agent reply”, then click **Next**.
+3. The native Agent returns. Check “return agent reply” and the earlier messages. Click **Finish review** to remove the test files.
+
+The test checks `ORBIT` in `result.txt` and `start!` in `log.txt` automatically. The terminal prints the folder path if you want to inspect them before finishing. Undo removes the output needed for this check.
 
 **Build a distributable**
 ```bash

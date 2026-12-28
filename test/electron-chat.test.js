@@ -591,7 +591,8 @@ app.once('browser-window-created', (_, win) => {
         if (level >= 3 && message.startsWith('Uncaught')) fail(new Error(message));
     });
     wc.once('did-finish-load', () => exercise(win).then(() => {
-        if (migration?.review) return;
+        // The migration button closes the app via its real title-bar handler.
+        if (migration && process.env.TEST_PHASE !== 'seed') return;
         if (desktop && !restart) return; // The first process exits mid-script.
         if (review && desktop) return console.log('Check once.txt and the final answer, then close OllamaBrah.');
         if (review && conversationMode) return console.log('Check the single report in the original conversation, then close OllamaBrah.');

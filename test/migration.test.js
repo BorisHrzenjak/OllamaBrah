@@ -31,7 +31,7 @@ if (require.main === module) {
         const passed = fs.existsSync(path.join(root, name + '.ok'));
         if (passed && name !== 'seed') {
             assert(fs.existsSync(path.join(workspace, 'result.txt')),
-                name + ' lost result.txt after PASS. Rerun and close with X without using Undo.');
+                name + ' lost result.txt after PASS. Rerun and use the migration button without using Undo.');
         }
         assert.equal(processResult.status, 0, name + ' failed');
         assert(passed, name + ' did not finish');
@@ -69,6 +69,28 @@ function reply(mode, request) {
         return { message: { content: result.content.includes('"saved":"result.txt"') ? 'Written once.' : 'Write failed.' }, done: true };
     }
     return { message: { content: phase + ' ' + mode + ' reply' }, done: true };
+}
+
+// Only injected into the disposable migration windows. Use the same Close
+// handler as the title bar so the test exercises normal window shutdown.
+function showReviewStep(instruction, label) {
+    const bar = document.createElement('div');
+    bar.style.cssText = 'flex:none;display:flex;' +
+        'justify-content:center;align-items:center;gap:20px;padding:14px;background:#17283d;' +
+        'color:white;font:15px system-ui;border-top:1px solid #6187aa;-webkit-app-region:no-drag';
+    const next = document.createElement('button');
+    next.id = 'migrationNext';
+    next.textContent = label;
+    next.style.cssText = 'background:#b4edff;color:#102031;font:600 15px system-ui;border:0;' +
+        'padding:10px 18px;border-radius:6px;cursor:pointer;white-space:nowrap';
+    next.onclick = () => document.getElementById('winClose').click();
+    bar.append(instruction, next);
+    document.body.append(bar);
+    const reachable = button => {
+        const r = button.getBoundingClientRect();
+        return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === button;
+    };
+    return reachable(next) && reachable(document.getElementById('winClose'));
 }
 
 async function exercise({ js, click, el, ready, history, conversation, send, model, requests, until, setMode }) {
@@ -158,7 +180,7 @@ async function exercise({ js, click, el, ready, history, conversation, send, mod
         assert(!fs.existsSync(path.join(workspace, 'result.txt')));
         if (review) {
             console.log('Check the earlier chat and task. Choose Allow once for result.txt containing ORBIT.');
-            console.log('Keep the file for all three windows. Do not click Undo or Undo last. The test switches Agents automatically.');
+            console.log('Keep both files. After PASS use the blue migration button at the bottom of the window.');
             while (await js('!!' + select('.agent-perm-allow'))) await sleep(200);
         } else await js(select('.agent-perm-allow') + '.click()');
         await until(ready, 'native answer');
@@ -186,16 +208,19 @@ async function exercise({ js, click, el, ready, history, conversation, send, mod
     assert.equal(fs.readFileSync(path.join(workspace, 'result.txt'), 'utf8'), 'ORBIT');
     assert.equal(fs.readFileSync(marker, 'utf8'), 'start!');
     refs.history = await contents();
+    const step = {
+        candidate: ['1 of 3 · Check “Written once.” Leave result.txt in place and click Next.', 'Next'],
+        rollback: ['2 of 3 · Check “rollback agent reply” and earlier messages, then click Next.', 'Next'],
+        return: ['3 of 3 · Check “return agent reply” and earlier messages. Finish removes the test files.', 'Finish review'],
+    }[phase];
+    assert(await js(`(${showReviewStep})(...${JSON.stringify(step)})`), 'Migration or Close button is covered');
     save();
     console.log('PASS', phase, 'settings, SQLite, conversation, earlier task, Chat, new Agent task and no automatic execution');
     if (review) {
         console.log('Inspect result.txt (ORBIT) and log.txt (start!) in', workspace);
-        console.log({
-            candidate: 'Check "Written once." The previous Agent will open next.',
-            rollback: 'Check the earlier replies and "rollback agent reply". The native Agent will open next.',
-            return: 'Check the history and "return agent reply". Closing will finish the test and remove the test files.',
-        }[phase]);
-        console.log('Leave both files unchanged. Close only OllamaBrah with the top-right X. Keep this terminal open.');
+        console.log('Click the blue button at the bottom of OllamaBrah. Leave both files unchanged and the terminal open.');
+    } else {
+        await js("setTimeout(() => document.getElementById('migrationNext').click(), 50); void 0");
     }
 }
 
