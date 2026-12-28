@@ -155,6 +155,7 @@ async function exercise(wc) {
         console.log('Inspect this folder before closing OllamaBrah', workspace);
         if (conversationMode) return exerciseConversation({ wc, js, click, el, ready, conversation, history, before, snapshot });
         if (filesMode) {
+            const { getRun, readRunEvents } = require(path.join(root, 'proxy/agent-runs'));
             if (!review) require('electron').dialog.showMessageBox = async (_window, options) => {
                 assert.equal(options.buttons[1], 'Undo');
                 return { response: 1 };
@@ -187,7 +188,10 @@ async function exercise(wc) {
                     else await js(button + '.click()');
                 }
                 await until(ready, id + ' complete');
-                assert.equal((await conversation()).messages.at(-1).content, answer);
+                const message = (await conversation()).messages.at(-1);
+                const run = getRun(message.metadata.agentRunId);
+                assert.equal(run.status, 'completed', id + ' · ' + (run.lastError || run.status));
+                assert.equal(message.content, answer);
                 assert.equal(requests.length, count + 2);
                 if (id === 'batch') {
                     assert.equal(fs.readFileSync(path.join(workspace, 'archive', 'a.txt'), 'utf8'), 'alpha\n');
@@ -198,6 +202,10 @@ async function exercise(wc) {
                     await undoLast(/undone/);
                     assert.deepEqual(snapshot(samples), before);
                 } else if (id === 'conflict') {
+                    const events = readRunEvents(run.id);
+                    for (const type of ['permission_request', 'permission_decision', 'file_changed']) {
+                        assert.equal(events.filter(e => e.type === type).length, 1, type);
+                    }
                     assert.equal(fs.readFileSync(log, 'utf8'), 'start\nAgent edit');
                     fs.writeFileSync(log, 'Later edit');
                     await undoLast(/Conflict/);

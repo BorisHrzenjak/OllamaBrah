@@ -30,6 +30,7 @@ const server = http.createServer(async (req, res) => {
     requests.push(JSON.parse(body));
     const reply = responses.shift();
     if (!reply) return res.writeHead(500).end('Unexpected extra request');
+    if (reply.disconnect) return res.destroy();
     const cpp = req.url === '/v1/chat/completions';
     const send = obj => res.write(cpp ? 'data: ' + JSON.stringify(obj) + '\n\n' : JSON.stringify(obj) + '\n');
     if (reply.stall) return;
@@ -161,6 +162,36 @@ async function exercise() {
         assert.equal(events(id, 'permission_request').length, 1);
 
         const before = snapshot(samples);
+        if (!cpp) {
+            // Drop the reply after an approved append. Repeat inference with the
+            // same saved result, never the action, even when the response is lost.
+            const disconnect = { disconnect: true };
+            const append = { name: 'edit_file', args: { path: 'log.txt', operation: 'append', content: '\nAgent edit' } };
+            const recovery = start([{ calls: [append] }, disconnect, answer]);
+            grant((await pending(recovery)).id, true);
+            const recovered = await finish(recovery);
+            assert.equal(recovered.status, 'completed');
+            assert.equal(recovered.stepsCompleted, 3);
+            assert.equal(requests.length, 3);
+            assert.deepEqual(requests[2], requests[1]);
+            assert.equal(events(recovery, 'status').filter(e => e.phase === 'reconnect').length, 1);
+            for (const type of ['tool_call', 'permission_request', 'permission_decision', 'file_changed', 'tool_result']) {
+                assert.equal(events(recovery, type).length, 1, type);
+            }
+            assert.equal(fs.readFileSync(file('log.txt'), 'utf8'), 'start\nAgent edit');
+            fs.writeFileSync(file('log.txt'), before['workspace/log.txt']);
+            assert.deepEqual(snapshot(samples), before);
+
+            const repeated = start([disconnect, disconnect]);
+            assert.equal((await finish(repeated)).status, 'failed');
+            assert.equal(requests.length, 2);
+            for (const settings of [{ maxComputeSteps: 1 }, { model: 'fixture:cloud' }]) {
+                const single = start([disconnect], settings);
+                assert.equal((await finish(single)).status, 'failed');
+                assert.equal(requests.length, 1);
+            }
+            console.log('PASS local Ollama disconnect after append, retry bound, budget and cloud exclusion');
+        }
         for (const reply of [{ cut: true }, { bad: true }, { invalidBatch: true }, { reason: 'length' }]) {
             const script = [{ calls: [write(target, 'bad')], ...reply }];
             if (reply.reason) script.push(answer);

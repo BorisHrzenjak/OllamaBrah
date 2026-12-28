@@ -1616,6 +1616,17 @@ async function callOllamaWithTools(messages, tools, model, requestConfig = {}) {
             headers: { 'Content-Type': 'application/json' },
             body,
             signal: timeoutState.signal,
+        }).catch(error => {
+            // A pooled socket can close while the user reviews a preview.
+            // Only classify a local disconnect before response headers arrive.
+            const code = error.cause?.code;
+            if (requestConfig.strict && !timeoutState.signal.aborted &&
+                ['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'].includes(code) &&
+                ['localhost', '127.0.0.1', '[::1]'].includes(new URL(ollamaBaseUrl).hostname) &&
+                !/:cloud|\.cloud|-cloud$/i.test(model)) {
+                error.localModelDisconnect = code;
+            }
+            throw error;
         });
         if (!res2.ok) throw new Error('Ollama HTTP ' + res2.status + ' ' + (await res2.text()).slice(0, 400));
         await ChatStream.read(res2.body, chunk => {

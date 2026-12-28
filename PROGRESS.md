@@ -7,7 +7,7 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 - **Completed milestones** — M0 baseline (`2acc229`) and [M1 minimal native loop](plan.md#m1--minimal-native-loop) (`33b2c59`) are verified.
 - **Last manually verified** — [M2 — Files, documents and research](plan.md#m2--files-documents-and-research) (`cbf23ac`, approval `5993cda`).
-- **Current milestone** — [M3 — Conversation experience](plan.md#m3--conversation-experience). M3.1–4 implemented — manual verification pending.
+- **Current milestone** — [M3 — Conversation experience](plan.md#m3--conversation-experience) (`6b164f7` plus M3.4 disconnect fix). Implemented — manual verification pending.
 - **Delivery A** — ready for the guided Electron check. **Delivery B** — not started. Wait for explicit M3 review before M4.
 - **Scope** — the user authorized M3 after approving M2. M4 and M5 remain open.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
@@ -16,7 +16,7 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Next action
 
-Obtain the user's result from `npm run test:electron -- --review-conversation` and reconcile [M3 acceptance](plan.md#repeating-the-m3-checks).
+Obtain the user's result from `npm run test:electron -- --review-files` for the post-fix conflict check before the [M3 review](#m3-manual-review).
 
 ## M3 manual review
 
@@ -33,6 +33,10 @@ This is a guided simulation with real desktop file buttons. No M3 user confirmat
 ## M2 manual review
 
 The user approved the guided Electron flow (`npm run test:electron -- --review-files`) and specifically confirmed undo and conflict detection.
+During M3 the user repeated this check. The append succeeded once, then the simulated Ollama follow-up failed with `fetch failed` before conflict testing.
+Closing idle connections during the follow-up reproduced the exact assertion with ECONNRESET. The original log lacks the socket code.
+The [Ollama client](proxy/llm.js) identifies local disconnects before headers. The loop retains results and counts one reconnect against its budget.
+Post-fix forced disconnect and delayed approval Electron runs passed. One append, one approval, and Undo preserved `Later edit`. User retest pending.
 
 ## Manual review evidence
 
@@ -80,7 +84,8 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 | `npm run test:electron -- --files` | Automated M2 batch, denial, undo, later-edit conflict and missing key passed |
 | `npm run test:electron -- --conversation` | [New M3 checks](test/electron-chat.test.js) passed with simulated Ollama `qwen3:qa` |
 
-- Early Electron probes found port 3456 occupied by M2 review. Stopped an isolated test copy and reran all checks at the root once free.
+- After the disconnect fix, reran `npm test`, `test:native`, both `test:files` simulations and all five Electron commands above. All passed.
+- The new native test drops a connection after an approved append. Verified identical retry payload, no repeated action, budget, retry limit and cloud exclusion.
 - Reload during approval kept its ID. Reload after the write retained one answer and output, one permission decision and one change.
 - Verified report bytes and unchanged inputs. Denial, failed read, Stop, explicit recovery and switching from an old chat passed.
 - Shell calls were intercepted. Invalid IDs, missing events, script opening, revoked grants and stale Undo were rejected.

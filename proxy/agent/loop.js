@@ -74,6 +74,7 @@ async function runNative(run, model, writer, signal) {
         emit({ type: 'status', phase: 'provider', text });
     }
     let retry = false;
+    let reconnected = false;
     let finalOnly = !!run.pendingAction;
     let failures = 0;
     let hint = finalOnly ? 'An action was interrupted. Report the uncertainty. Do not retry it.' : '';
@@ -100,7 +101,19 @@ async function runNative(run, model, writer, signal) {
             save({ stepsCompleted: step, lastStep: step });
             emit({ type: 'status', resetContent: true, phase: finalOnly ? 'final_answer' : 'thinking', step, maxSteps: budget,
                 text: finalOnly ? 'Summarizing available results…' : 'Working on your request…' });
-            const reply = await model.generate(input, defs, step, retry, signal, emit);
+            let reply;
+            try {
+                reply = await model.generate(input, defs, step, retry, signal, emit);
+            } catch (error) {
+                signal.throwIfAborted();
+                if (!error.localModelDisconnect || reconnected || step >= budget) throw error;
+                // Retry inference once within the same budget. Keep completed
+                // call/result pairs and do not re-enter tool dispatch.
+                reconnected = true;
+                emit({ type: 'status', phase: 'reconnect', code: error.localModelDisconnect,
+                    text: 'Local model connection closed. Reconnecting…' });
+                continue;
+            }
             signal.throwIfAborted();
             const { calls, content, broken, finish: reason } = reply;
             if (!broken && !calls.length) {

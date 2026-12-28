@@ -88,6 +88,7 @@ Keep `save_memory` and `load_skill` optional. Hide disabled capabilities and rej
 - Show a diff or itemized batch preview before approval. Changed targets require a new decision. Denial returns control to the model without prompting for the same action repeatedly. Never carry blanket legacy YOLO grants into a new agent session.
 - Journal supported mutations with before-state, completed items and conflict checks. Restore edits or moves, remove unchanged creations or copies, and use the Recycle Bin where supported. Bound retention and storage. Disclose irreversible actions and never overwrite a later user edit during undo.
 - Retry empty or reasoning-only output once with a concise recovery instruction. Detect repeated calls without progress, allow a changed approach and pause if stalled. Preserve progress on timeout or budget exhaustion. After a crash reconcile uncertain operations before continuing. Never automatically repeat a potentially completed write or command.
+- If a local Ollama socket closes before response headers arrive, the native loop can retry inference once within the existing budget. Preserve completed tool results. Exclude cloud models, non-loopback endpoints, cancellation, timeouts and partial responses from this retry.
 - B commands can reach resources outside native folder grants. Show the exact command or script, working directory, purpose and risk. Require separate approval for installing software. Handle missing runtimes explicitly. Never promise undo or sandboxing for arbitrary code.
 
 ## Milestones
@@ -223,6 +224,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 #### Repeating the M3 checks
 
+- Run `npm run test:native` to simulate a disconnect after an approved append. Assert one approval, one append and one reconnect. Run `npm run test:electron -- --files` to check the later-edit conflict and missing provider. See the [guided regression](PROGRESS.md#m2-manual-review).
 - Close OllamaBrah. Run `npm run test:electron` for Chat and legacy recovery. Run `npm run test:electron -- --conversation` for [native conversation checks](test/electron-chat.test.js) including reload during approval and after a write. The automated test intercepts Windows file actions and simulates microphone denial. It uses a simulated Ollama backend.
 - For [M3 manual review](PROGRESS.md#m3-manual-review), run `npm run test:electron -- --review-conversation`. The real Open and Show in folder actions need user clicks. Confirm the single report, original inputs, denial, Stop, explicit continuation, old chat and return to the original task before closing the window.
 - Delivery A is implemented with manual verification pending. Delivery B starts at M4 after review. Keep the existing Agent as default through evaluation.
