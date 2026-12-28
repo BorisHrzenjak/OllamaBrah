@@ -28,8 +28,13 @@ if (require.main === module) {
             windowsHide: !review || name === 'seed',
             stdio: 'inherit', env: { ...process.env, TEST_UPGRADE: root, TEST_PHASE: name },
         });
+        const passed = fs.existsSync(path.join(root, name + '.ok'));
+        if (passed && name !== 'seed') {
+            assert(fs.existsSync(path.join(workspace, 'result.txt')),
+                name + ' lost result.txt after PASS. Rerun and close with X without using Undo.');
+        }
         assert.equal(processResult.status, 0, name + ' failed');
-        assert(fs.existsSync(path.join(root, name + '.ok')), name + ' did not finish');
+        assert(passed, name + ' did not finish');
     }
     try {
         seed(path.join(root, 'samples'));
@@ -42,12 +47,13 @@ if (require.main === module) {
         const original = snapshot(source);
         const files = snapshot(path.join(root, 'samples'));
         fs.cpSync(source, copy, { recursive: true });
-        launch('candidate');
-        launch('rollback');
-        launch('return');
-        assert.deepEqual(snapshot(source), original);
         files['workspace/result.txt'] = Buffer.from('ORBIT');
-        assert.deepEqual(snapshot(path.join(root, 'samples')), files);
+        for (const name of ['candidate', 'rollback', 'return']) {
+            launch(name);
+            // A reviewer can still change a file between the phase PASS and window close.
+            assert.deepEqual(snapshot(path.join(root, 'samples')), files, 'Unexpected workspace changes after closing ' + name);
+            assert.deepEqual(snapshot(source), original, 'Original profile changed during ' + name);
+        }
         console.log('PASS original profile byte-identical, only the approved output added');
     } finally {
         fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
@@ -152,6 +158,7 @@ async function exercise({ js, click, el, ready, history, conversation, send, mod
         assert(!fs.existsSync(path.join(workspace, 'result.txt')));
         if (review) {
             console.log('Check the earlier chat and task. Choose Allow once for result.txt containing ORBIT.');
+            console.log('Keep the file for all three windows. Do not click Undo or Undo last. The test switches Agents automatically.');
             while (await js('!!' + select('.agent-perm-allow'))) await sleep(200);
         } else await js(select('.agent-perm-allow') + '.click()');
         await until(ready, 'native answer');
@@ -175,18 +182,20 @@ async function exercise({ js, click, el, ready, history, conversation, send, mod
         assert.deepEqual(resumed.sessionPermissionGrants, []);
         assert.equal(requests.length, before + 1);
         assert(requests.at(-1).tools.some(t => t.function.name === 'readFile'));
-        assert.equal(fs.readFileSync(marker, 'utf8'), 'start!');
     }
+    assert.equal(fs.readFileSync(path.join(workspace, 'result.txt'), 'utf8'), 'ORBIT');
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'start!');
     refs.history = await contents();
     save();
     console.log('PASS', phase, 'settings, SQLite, conversation, earlier task, Chat, new Agent task and no automatic execution');
     if (review) {
         console.log('Inspect result.txt (ORBIT) and log.txt (start!) in', workspace);
         console.log({
-            candidate: 'Check Written once. Close this window to test rollback.',
-            rollback: 'Check the earlier replies and rollback agent reply. Close this window to return to native.',
-            return: 'Check the history and return agent reply. Close the window to finish and remove the test files.',
+            candidate: 'Check "Written once." The previous Agent will open next.',
+            rollback: 'Check the earlier replies and "rollback agent reply". The native Agent will open next.',
+            return: 'Check the history and "return agent reply". Closing will finish the test and remove the test files.',
         }[phase]);
+        console.log('Leave both files unchanged. Close only OllamaBrah with the top-right X. Keep this terminal open.');
     }
 }
 

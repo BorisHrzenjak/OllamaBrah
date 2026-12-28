@@ -14,7 +14,7 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Next action
 
-With OllamaBrah closed, have the user rerun `npm run test:migration -- --review` from the project root and confirm all three windows appear and the final terminal check passes.
+With OllamaBrah closed, have the user rerun `npm run test:migration -- --review`. Approve once, preserve the files and use the app's top-right X after each PASS. Leave the terminal open and do not use Undo.
 
 ## M5 migration
 
@@ -23,11 +23,10 @@ With OllamaBrah closed, have the user rerun `npm run test:migration -- --review`
 - `npm run test:migration` passed native → legacy → native. The original profile stayed byte-identical. Only `result.txt` was added. One change and one answer persisted.
 - [Startup](proxy/llm.js) no longer honors `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1`. An interrupted append stayed idle and `log.txt` remained `start!`. Only explicit continuation requested inference.
 - [Event replay](proxy/agent-run-manager.js) marked expired plan and permission requests resolved. Legacy continuation used legacy tools without stale session or YOLO grants.
-- First guided review reached a pending permission with the candidate window hidden. Confirmed Windows reported the test window hidden and restored it without answering the prompt.
-- The [launcher](test/migration.test.js) now hides only setup and automated runs. The [Electron harness](test/electron-chat.test.js) shows and focuses each review window and checks visibility before interaction. This test-only fix leaves 1.26.0 unchanged.
-- `npm test` passed under Node 20.20.2. Both harnesses passed `node --check`. An inline Node mock checked launch options and visibility before interaction for all four phases in automated and guided modes.
-- The restored candidate produced its PASS marker. Independently read `ORBIT` from `result.txt` and `start!` from `log.txt`. The process ended before rollback completed for an unknown reason. Its disposable profile remained in Temp.
-- After the fix, `npm run test:migration` passed all four automated phases and final byte checks. Fresh guided review remains pending. Wait for PASS and close only the app window at each step, leaving the terminal running.
+- First review required restoring a hidden candidate window. Verified ORBIT and start! in that run. The [Electron harness](test/electron-chat.test.js) now checks visibility before asking for input (`2a0861f`).
+- Next guided run reached candidate PASS, then reported the write to `result.txt` undone. The harness rejected the unexpected dialog. The log does not identify how Undo was triggered. Manual rollback and return remain pending.
+- [Migration prompts](test/migration.test.js) now distinguish automatic Agent switching from file Undo. Check both file contents before PASS, then compare the workspace and original profile after every close. A missing output after PASS gets specific guidance.
+- Node 24.15.0 ran `node --check test/migration.test.js`, `npm run test:migration` and `npm run test:electron -- --files` successfully. All four migration phases, separate Undo, denial and conflict passed. An inline Node mock confirmed a missing output after PASS stops before rollback. No app or version change.
 - Check “rollback agent reply” then “return agent reply” with history intact. Inspect `result.txt` and `log.txt` before the final close removes the disposable data.
 - Expect `PASS original profile byte-identical, only the approved output added`. This tests switching implementations in source, not downgrading an installed app.
 
