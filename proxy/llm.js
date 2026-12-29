@@ -2813,6 +2813,10 @@ function resumeExistingAgentRun(existing, overrides = {}) {
     // from a previous process into a continued legacy task.
     const reset = existing.status === 'interrupted' || !existing.implementation;
     const permissions = reset ? { yoloMode: false, sessionPermissionGrants: [] } : {};
+    const savedAccess = existing.requestBody?.nativeAccess;
+    if (existing.implementation === 'native' && savedAccess?.preset === 'full') {
+        permissions.nativeAccess = { ...savedAccess, preset: 'ask' };
+    }
     const body = buildResumeRunBody(existing, overrides);
     Object.assign(body, permissions);
     updateRun(existing.id, {

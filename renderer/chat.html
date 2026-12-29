@@ -6191,10 +6191,11 @@ body {
                             <span id="agentWorkspacePath">No workspace selected</span>
                             <div id="nativeGrants"></div>
                         </div>
-                        <select id="nativeAccess" class="agent-workspace-btn" aria-label="Native folder access" hidden>
+                        <select id="nativeAccess" class="agent-workspace-btn" aria-label="Agent permissions" hidden>
                             <option value="ask">Ask before changes</option>
                             <option value="read">Read only</option>
                             <option value="trusted">Trusted workspace</option>
+                            <option value="full">Full access</option>
                             <option value="add-read">Add read-only folder…</option>
                             <option value="add-write">Add writable folder…</option>
                             <option value="clear">Clear folders</option>
@@ -6202,13 +6203,14 @@ body {
                         <button id="nativePC" class="agent-workspace-btn" hidden>PC tools · Off</button>
                         <dialog id="nativePCDialog" aria-labelledby="nativePCTitle">
                             <h3 id="nativePCTitle">PC tools</h3>
-                            <p>These choices last until you quit. Start a new task after enabling a tool.</p>
+                            <p>These switches reset on quit. Full access stays on until you change permissions. Start a new task after enabling a tool.</p>
                             <label><input type="checkbox" data-capability="desktop"> Inspect this PC and its running processes</label>
                             <p>Opening a file, folder or app still asks for approval.</p>
                             <label><input type="checkbox" data-capability="clipboard"> Read or replace clipboard text</label>
                             <p>Each use asks first. Read text enters model context and local run history.</p>
                             <label><input type="checkbox" data-capability="execution"> Allow command and script requests</label>
-                            <p>Requires a writable folder and approval every time. Code runs as you. It can reach other folders and the network. There is no sandbox or undo.</p>
+                            <p id="executionAccess">Requires a writable folder and approval every time.</p>
+                            <p>Code runs as you. It can reach other folders and the network. There is no sandbox or undo.</p>
                             <form method="dialog"><button class="agent-workspace-btn">Done</button></form>
                         </dialog>
                         <button id="nativeUndo" class="agent-workspace-btn" hidden>Undo last</button>

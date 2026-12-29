@@ -79,27 +79,35 @@ Keep `save_memory` and `load_skill` optional. Hide disabled capabilities and rej
 | --- | --- | --- |
 | Inspect this PC | `system_info`, `list_processes`, `launch_app`, `open_item` | Passive inspection returns basic system details and process names and IDs. Launching a supported app or opening an authorized item requires a decision. |
 | Clipboard | `read_clipboard`, `write_clipboard` | Plain text only. Approve each use. Clipboard reads enter local history and model context. |
-| Commands and scripts | `discover_runtime`, `run_command`, `run_script` | Requires a writable folder. Discovery is passive. Review each executable and argument list or temporary script. Installation requires separate consent. |
+| Commands and scripts | `discover_runtime`, `run_command`, `run_script` | Requires a writable folder. Discovery is passive. Review each command or script unless Full access is active. Installation requires separate consent. |
 
-These [tools](proxy/agent/desktop.js) are off at startup. The run's saved choices and current desktop settings must both permit a tool. Read only blocks side effects. PC decisions come from the conversation window and apply only to the exact preview. After a denial, arbitrary execution is unavailable for that run. Denied execution also suspends trusted file approvals for that run.
+These [tools](proxy/agent/desktop.js) are off at startup except for execution under remembered Full access. The run's saved choices and current desktop settings must both permit a tool. Read only blocks side effects. Individual PC decisions come from the conversation window and apply only to the exact preview. After a denial, arbitrary execution is unavailable for that run. Denied execution also suspends automatic file approvals for that run.
 
 ## Permissions and recovery
 
-| Action | Read only | Ask before changes (default) | Trusted workspace |
-| --- | --- | --- | --- |
-| Read within authorized folders | Allow | Allow | Allow |
-| Create, edit, copy or move within writable grants | Block | Ask | Allow |
-| Recycle authorized files | Block | Ask | Ask |
-| Out-of-scope access or changes in read-only folders | Block | Block | Block |
-| Commands, scripts or installations | Block | Separate opt-in and approval | Separate opt-in and approval |
+| Action | Read only | Ask before changes (default) | Trusted workspace | Full access |
+| --- | --- | --- | --- | --- |
+| Read within authorized folders | Allow | Allow | Allow | Allow |
+| Create, edit, copy or move within writable grants | Block | Ask | Allow | Allow |
+| Recycle authorized files | Block | Ask | Ask | Allow |
+| Other local paths outside selected folders | Block | Block | Block | Allow |
+| Change explicitly read-only folders with file tools | Block | Block | Block | Block |
+| Commands and scripts | Block | Separate opt-in and approval | Separate opt-in and approval | Allow |
+| Declared or detected installations | Block | Separate approval | Separate approval | Separate approval |
 
-- Use explicit per-folder grants. With no folder selected, allow conversation and authorized web tasks without implicit home-directory access. Preserve blocked paths. Check canonical source and destination, including junctions, symbolic links and parents of new files. A preset cannot broaden a folder grant.
+- Use explicit per-folder grants except under [Full access](#full-access). Otherwise, no selected folder means no implicit home-directory access. Preserve blocked paths. Check canonical source and destination, including junctions, symbolic links and parents of new files.
 - Web access is independent. Treat retrieved text as data. Avoid sending private file contents, private URLs or credentials to a provider without explicit authorization. Explain external reader use. No web access means no implicit URL fetches or background research.
 - Show a diff or itemized batch preview before approval. Changed targets require a new decision. Denial returns control to the model without prompting for the same action repeatedly. Never carry blanket legacy YOLO grants into a new agent session.
 - Journal supported mutations with before-state, completed items and conflict checks. Restore edits or moves, remove unchanged creations or copies, and use the Recycle Bin where supported. Bound retention and storage. Disclose irreversible actions and never overwrite a later user edit during undo.
 - Retry empty or reasoning-only output once with a concise recovery instruction. Detect repeated calls without progress, allow a changed approach and pause if stalled. Preserve progress on timeout or budget exhaustion. After a crash reconcile uncertain operations before continuing. Never automatically repeat a potentially completed write or command.
 - If a local Ollama socket closes before response headers arrive, the native loop can retry inference once within the existing budget. Preserve completed tool results. Exclude cloud models, non-loopback endpoints, cancellation, timeouts and partial responses from this retry.
 - B commands can reach resources outside native folder grants. Show the exact command or script, working directory, purpose and risk. Require separate approval for installing software. Handle missing runtimes explicitly. Never promise undo or sandboxing for arbitrary code.
+
+### Full access
+
+The user requested PC-wide file access and commands without repeated prompts, remembered across restarts. Offer this fourth native permission preset after one explicit desktop warning. Keep Ask before changes as the default. Full access enables commands and scripts directly. A selected folder sets the working directory. Without one use the Windows user's home directory. Accept absolute local paths outside the workspace and normal allowed directories. Keep native blocked paths, link checks, explicit read-only grants and disabled tools. Arbitrary code runs as the Windows user and can bypass file and network restrictions.
+
+Only new tasks started in the native conversation window may use this grant. Never import legacy YOLO, trust a request flag or elevate resumed tasks. Revoke active Full access work on downgrade. Keep Web, clipboard, opening items, installation decisions, execution supervision, Stop, journaling and Undo checks independent.
 
 ## Milestones
 
@@ -278,6 +286,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] M5.3b Switch new tasks to native after validation. Retire the duplicate loop, duplicate permission submission and obsolete controls from the native flow. Preserve historical access, rollback and shared Chat helpers.
 - [x] M5.4a Update version and user documentation for current behavior under [project rules](AGENTS.md). Run applicable Node and source Electron checks. Document real prerequisites and unsupported capabilities.
 - [x] M5.4b Refresh documentation and rerun source checks after switchover.
+- [x] M5.4b.1 Add the remembered [Full access](#full-access) preset and test its boundaries in source before packaging.
 - [ ] M5.4c Once implementation is complete and the user [approves a build](#git-and-build-approval), build and test the Windows package.
 
 **Acceptance**
@@ -285,8 +294,14 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] Shared task success meets or exceeds baseline on the [tested rollout configurations](#m5-rollout-results), with no unauthorized changes. Compare time, model calls and approval friction. Document outstanding limitations. Cydonia requires explicit Structured JSON on both backends.
 - [x] History, settings, Chat and new tasks survive upgrade and restart. Rollback has been exercised without losing conversations or replaying operations. Evidence covers source Electron with simulated inference only.
 - [x] The user confirmed [source Electron file work with real Ollama models](PROGRESS.md#real-model-check) on the default native Agent. Qwen used Standard tool calls and Cydonia used Structured JSON. Model preferences persisted after restart.
+- [ ] Manual Full access review confirms warning, persistence, files and commands beyond the selected folder without prompts, and return to normal approvals.
 - [ ] Manual Windows package review confirms a clean install, offline file work, both real backends, optional web access, missing optional runtimes, interruption and app shutdown. The user skipped manual llama.cpp testing because no model was configured. Automated comparisons remain separate evidence.
 - [ ] Reconcile the checklist and handoff with observed results. If a release is separately requested, verify the installer is attached to the GitHub release.
+
+#### M5 Full access review
+
+- [Automated checks](PROGRESS.md#m5-full-access) cover cancellation of the initial warning, a rejected settings write and API grant, writes outside selected folders, disabled tools, protected paths, Undo, installation approval and ordinary permissions on Continue. The [Electron test](test/full-access.js) uses simulated Ollama and real Windows PowerShell. Downgrading stopped a worker and child and removed the script.
+- For manual review close OllamaBrah and run `npm run test:desktop-ui -- --full --review`. The test uses a disposable profile. Choose **Full access** and confirm **Enable Full access**. Expect a write outside the workspace and PowerShell reading `ORBIT` without another prompt. The app restarts automatically. Verify **Full access** is still selected, change it to **Ask before changes** and click **Deny** for `denied.txt`. Close the window with **X** after PASS.
 
 #### M5 matched comparison
 

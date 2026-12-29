@@ -246,7 +246,7 @@ function abortPendingInteractionsForRun(runId, reason = 'Run cancelled') {
     return aborted;
 }
 
-function isPathAllowed(targetPath) {
+function isPathAllowed(targetPath, fullAccess = false) {
     let resolved;
     try { resolved = fs.realpathSync(targetPath); } catch {
         try { resolved = path.resolve(targetPath); } catch { return false; }
@@ -257,7 +257,7 @@ function isPathAllowed(targetPath) {
         return lower === b || lower.startsWith(b + path.sep) || lower.startsWith(b + '/');
     }
     if (agentBlockedPaths.some(b => matchesBoundary(b))) return false;
-    if (agentAllowedDirs.length === 0) return true;
+    if (fullAccess === true || agentAllowedDirs.length === 0) return true;
     return agentAllowedDirs.some(a => matchesBoundary(a));
 }
 

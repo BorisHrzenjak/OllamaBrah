@@ -105,6 +105,19 @@ async function exercise() {
     assert(!fs.existsSync(file('denied.txt')) && !fs.existsSync(file('selected/denied.txt')));
     console.log('PASS capability gates, process inspection, missing runtime, denial, revocation and changed directory');
 
+    live.preset = 'full';
+    live.execution = false;
+    const requestBody = { workspaceRoot: workspace, nativeAccess: captureAccess({ workspaceRoot: workspace }, true) };
+    const elevated = createTools({ requestBody }, writer, new AbortController().signal);
+    const count = cards.length;
+    decide = preview => { assert(preview.installation); return false; };
+    await assert.rejects(elevated.dispatch(script('Write-Output "test"', { install: true })), /User denied/);
+    await blocked(elevated.dispatch(marker));
+    assert.equal(cards.length, count + 1);
+    assert(!fs.existsSync(file('denied.txt')));
+    live.preset = 'trusted';
+    live.execution = true;
+    console.log('PASS Full access keeps installation approval and blocks further execution after denial');
     const action = script('[Console]::Error.WriteLine("sample error"); Write-Output "ok"; exit 7');
     decide = () => true;
     const changed = call(script(marker.args.code, { cwd: 'selected' }));

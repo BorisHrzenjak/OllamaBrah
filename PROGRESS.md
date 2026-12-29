@@ -7,32 +7,35 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 - **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
 - **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
-- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. M5.1 through M5.4b implemented. User confirmed the guided source migration (`ff9b1b9`) and the native default and saved formats on Ollama (`5a3b06e`). M5.4c blocked pending explicit build approval.
+- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. User confirmed guided migration (`ff9b1b9`) and Ollama settings (`5a3b06e`). M5.4b.1 [Full access](plan.md#full-access) implemented — manual verification pending. M5.4c awaits explicit build approval.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
-- Version 1.27.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
+- Version 1.28.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Obtain [explicit approval](plan.md#git-and-build-approval) for a local Windows test build with publishing disabled (`npm run build -- --publish never`).
+Collect the user's result for `npm run test:desktop-ui -- --full --review` using the [guided steps](plan.md#m5-full-access-review).
+
+## M5 Full access
+
+- The user requested remembered PC-wide files and commands. Only new desktop tasks can use the grant. [Main](main.js) checks the window and cancels elevated work on downgrade. [Continue](proxy/llm.js) drops the preset. The HTTP API, legacy YOLO and generic settings writes cannot enable it.
+- Windows Node 24.15.0 reruns passed `npm test`, `node test/native-files.test.js`, `npm run test:native`, `npm run test:desktop` and `npm run test:files` with and without `-- llamacpp`. Both simulated adapters checked new tasks and continuation. Real models have not exercised Full access.
+- Electron 28.3.3 passed `npm run test:desktop-ui -- --full` with simulated Ollama and real PowerShell. A restart timeout was a test sending before conversation restoration. Waiting for the earlier answer fixed it. [Review fixture](test/full-access.js) checks that the guide and dropdown are visible.
+- `npm run test:desktop-ui`, `npm run test:migration` and `npm run test:electron` (default, `-- --legacy`, `-- --files` and `-- --conversation`) passed. No installer or manual Full access result yet.
 
 ## M5 migration
 
-- [Test harness](test/migration.test.js) launches four real source Electron processes using simulated Ollama `qwen3:qa` and a fresh workspace.
-- The first process seeds an older profile with SQLite history, settings, a previous Chat and Agent task, and a simulated interrupted append. Later processes operate on a copy.
+- [Test harness](test/migration.test.js) seeds an older profile with SQLite history, settings and an interrupted append, then tests a copy using simulated Ollama `qwen3:qa`.
 - `npm run test:migration` passed native → legacy → native. The original profile stayed byte-identical. Only `result.txt` was added. One change and one answer persisted.
 - [Startup](proxy/llm.js) no longer honors `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1`. An interrupted append stayed idle and `log.txt` remained `start!`. Only explicit continuation requested inference.
 - [Event replay](proxy/agent-run-manager.js) marked expired plan and permission requests resolved. Legacy continuation used legacy tools without stale session or YOLO grants.
-- First review required restoring a hidden candidate window. Verified ORBIT and start! in that run. The [Electron harness](test/electron-chat.test.js) now checks visibility before asking for input (`2a0861f`).
 - The user completed `npm run test:migration -- --review` on `0efe0f1` and confirmed all three windows opened correctly and everything passed. This covers source Electron with simulated inference.
-- The [migration harness](test/migration.test.js) now displays a test-only step and blue button after each successful phase. These buttons use the app's title-bar Close handler. Each phase checks both files, then the parent compares the workspace and original profile after every close.
 - After switchover, automated Electron selected Structured JSON in Settings, verified a native write and the saved option on restart, and confirmed Chat and legacy requests kept their normal formats.
 
 ## M4 manual review
 
 The user approved `npm run test:desktop-ui -- --review` with simulated Ollama and real PowerShell. Stop and restart recovery worked. They confirmed `once.txt` contained FIRST and SECOND and no `denied.txt` was created.
 
-- [M4 implementation](plan.md#m4--general-pc-assistant) keeps PC capabilities session-only. Arbitrary code has Windows user access. No sandbox or undo.
 - M4 local Ollama clip demo used ffprobe and disposable inputs. Gemma 4 12B reported both durations correctly. Denied Qwen 3.5 9B's proposed write in a read-only script. Inputs stayed intact.
 
 ## Previous manual reviews
@@ -50,13 +53,13 @@ The user approved `npm run test:desktop-ui -- --review` with simulated Ollama an
 - [Loop](proxy/agent/loop.js) handles sequential actions, per-item change events and up to 20 model calls including retries.
 - [Registry](proxy/agent/tools.js) retains eight file and web tools. Desktop capabilities are optional. No automatic research, memory, skills or mandatory planning.
 - [Folder access](proxy/agent/files.js) checks canonical paths, active grants, read-only overlaps, blocked paths and link boundaries.
-- [Workspace controls](renderer/chat.js) and [preload](preload.js) use native pickers, session grants and three file presets.
+- [Workspace controls](renderer/chat.js) and [preload](preload.js) use native pickers, session grants and four presets. Only Full access persists.
 - [Mutations](proxy/agent/changes.js) recheck reviewed targets. Undo checks the latest journal, permissions and conflicts. Keep 20 batches, 2 MiB and seven days.
 - [Document reads](proxy/document-parser.js) reuse pdf-parse, LiteParse screenshots and Tesseract with local English data only.
 - [Research](proxy/search.js) prefers Tavily for Web and Exa for Deep. A known URL can go to Jina with consent. Off and Auto disable these tools.
 - [Activity](renderer/agent/activity.js) displays previews and output actions. [Events](renderer/chat-stream.js) reconnect to the saved run in its original conversation.
 
-## M5 regression checks
+## M5 regression checks before Full access
 
 Windows with Node 20.20.2 and Electron 28.3.3. Default Node was 24.15.0. No project install or build.
 Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offline node-win-x64@20.20.2`.
@@ -77,7 +80,6 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 | `npm run test:migration` | [M5 source comparison](plan.md#m5-migration-review) passed |
 
 - Above Electron tests used simulated models. Simulations ran without execution except for the explicit PC scenarios.
-- Post-switch failures exposed a stale renderer memory variable, an outdated Continue selector and a legacy math fixture. Fixed the variable, matched each UI and kept explicit legacy math coverage alongside a default native test. Reruns passed.
 - Local links, checklist counts, version agreement, `node --check` on changed scripts and `git diff --cached --check` passed.
 
 ## Matched comparison

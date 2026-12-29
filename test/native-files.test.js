@@ -153,6 +153,38 @@ async function exercise() {
     decide = () => true;
     console.log('PASS changed targets, grant revocation, conflicts and trusted workspace boundaries');
 
+    live.preset = 'full';
+    const outside = path.join(root, 'outside.txt');
+    const fullBody = { workspaceRoot: workspace, nativeAccess: captureAccess({ workspaceRoot: workspace }, true) };
+    const full = createTools({ requestBody: fullBody }, writer, new AbortController().signal);
+    const external = { path: outside, content: 'OUTSIDE' };
+    const previous = cards.length;
+    assert.equal(body().nativeAccess.preset, 'ask');
+    await assert.rejects(call('write_file', external, registry()), /not allowed/);
+    await assert.rejects(write(outside, 'old run'), /not allowed/);
+    await assert.rejects(call('write_file', { ...external, path: file('blocked') }, full), /not allowed/);
+    await assert.rejects(call('write_file', { ...external, path: path.join(readonly, 'no.txt') }, full), /Read-only/);
+    await assert.rejects(call('write_file', { ...external, path: path.join(process.env.USER_DATA_PATH, 'config.json') }, full), /not allowed/);
+    fs.symlinkSync(other, swapped, 'junction');
+    await assert.rejects(call('read_file', { path: path.join(swapped, 'guard.txt') }, full), /not allowed/);
+    fs.unlinkSync(swapped);
+    await call('write_file', external, full);
+    assert.equal(fs.readFileSync(outside, 'utf8'), 'OUTSIDE');
+    assert.equal((await call('read_file', { path: outside }, full)).text, 'OUTSIDE');
+    assert.equal(cards.length, previous);
+    assert.equal(undo(accessFor(fullBody), latestUndo(workspace))[0].status, 'undone');
+    assert(!fs.existsSync(outside));
+    live.workspace = null;
+    const noFolder = accessFor({ nativeAccess: captureAccess({}, true) });
+    assert.equal(noFolder.workspace, os.homedir());
+    assert.equal(noFolder.resolve(outside, 'new'), outside);
+    assert.equal(accessFor({ nativeAccess: captureAccess({}) }).valid(), false);
+    live.workspace = workspace;
+    live.preset = 'ask';
+    await assert.rejects(call('write_file', external, full), /unavailable/);
+    assert(!fs.existsSync(outside));
+    console.log('PASS desktop-only Full access, absolute paths, protected files, home fallback, undo and revocation');
+
     fs.writeFileSync(file('empty.txt'), '');
     fs.writeFileSync(file('binary.bin'), Buffer.from([255, 0, 1]));
     fs.writeFileSync(file('damaged.pdf'), '%PDF-broken');

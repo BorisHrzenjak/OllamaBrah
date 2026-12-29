@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { homedir } = require('node:os');
 const { isPathAllowed } = require('../tools');
 const { setImmediate: yieldTurn } = require('node:timers/promises');
 
@@ -20,13 +21,13 @@ function localPath(value) {
     'Path not allowed. Use a relative path inside the selected folder.');
 }
 
-function workspaceRoot(selected) {
+function workspaceRoot(selected, full = false) {
     if (!selected) return null;
     localPath(selected);
-    check(path.isAbsolute(selected) && isPathAllowed(selected), 'Selected folder is not allowed.');
+    check(path.isAbsolute(selected) && isPathAllowed(selected, full), 'Selected folder is not allowed.');
     const root = fs.realpathSync.native(selected);
     check(path.relative(selected, root) === '' && !fs.lstatSync(selected).isSymbolicLink(), 'Select a real folder, not a link.');
-    check(fs.statSync(root).isDirectory() && isPathAllowed(root), 'Select an allowed directory.');
+    check(fs.statSync(root).isDirectory() && isPathAllowed(root, full), 'Select an allowed directory.');
     return root;
 }
 
@@ -35,9 +36,9 @@ function inside(root, target) {
     return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
-function allowed(target) {
+function allowed(target, full) {
     const profile = process.env.USER_DATA_PATH || process.cwd();
-    return isPathAllowed(target) && !['agent-undo', 'agent-runs', 'agent-temp', 'config.json', '.env', 'ollamabrah.db']
+    return isPathAllowed(target, full) && !['agent-undo', 'agent-runs', 'agent-temp', 'config.json', '.env', 'ollamabrah.db']
         .some(entry => inside(path.join(profile, entry), target));
 }
 
@@ -50,8 +51,13 @@ function selection(body) {
         desktop: live.desktop === true, clipboard: live.clipboard === true, execution: live.execution === true };
 }
 
-function captureAccess(body) {
+function captureAccess(body, desktopFull = false) {
     const current = selection(body);
+    // The local HTTP API never receives the desktop's remembered grant.
+    if (current.preset === 'full') {
+        if (desktopFull !== true) current.preset = 'ask';
+        else check((body.workspaceRoot || null) === (current.roots[0]?.path || null), 'Working folder changed.');
+    }
     if (!body.workspaceRoot || current.roots[0]?.path !== body.workspaceRoot) current.roots = [];
     if (current.research !== body._researchPolicy) current.research = 'off';
     return current;
@@ -61,15 +67,20 @@ function accessFor(body) {
     const saved = body.nativeAccess || {
         roots: body.workspaceRoot ? [{ path: body.workspaceRoot }] : [], preset: 'ask', research: body._researchPolicy,
     };
+    const wide = saved.preset === 'full';
     const grants = saved.roots.map(({ path, readOnly }) => ({ path, readOnly: !!readOnly }));
+    if (wide && !grants.length) grants.push({ path: homedir() });
     const live = () => selection(body);
+    const full = () => wide && live().preset === 'full';
     const web = () => ['web', 'deep'].includes(saved.research) && live().research === saved.research;
     const valid = () => {
         const current = live();
+        if (wide && current.preset !== 'full') return false;
+        if (wide && !current.roots.length) current.roots.push({ path: homedir() });
         return grants.length > 0 && grants.every((g, i) => {
             const now = current.roots[i];
             if (!now || now.path !== g.path) return false;
-            try { return path.relative(workspaceRoot(now.path), g.path) === '' && allowed(g.path); }
+            try { return path.relative(workspaceRoot(now.path, wide), g.path) === '' && allowed(g.path, wide); }
             catch { return false; }
         });
     };
@@ -81,11 +92,17 @@ function accessFor(body) {
     };
     function resolvePath(name, mode, planned) {
         const alias = /^@(\d+)(?:[\\/]|$)/.exec(name);
-        const root = grants[alias ? Number(alias[1]) - 1 : 0]?.path;
+        let root = grants[alias ? Number(alias[1]) - 1 : 0]?.path;
         check(root, 'Unknown folder. Use a selected folder.');
         const value = alias ? name.slice(alias[0].length) || '.' : name;
         localPath(value);
         const target = path.resolve(root, value);
+        // Walk from the volume root for absolute local paths so that every
+        // ancestor, including links outside the working folder, is checked.
+        if (wide && !alias && path.isAbsolute(value)) {
+            root = path.parse(target).root;
+            check(allowed(root, true) && (mode === 'read' || target !== root), 'Path not allowed.');
+        }
         check(inside(root, target), 'Path not allowed. Stay in the selected folder.');
         if (mode !== 'read') {
             check(writable(target), 'Read-only folder. Changes are blocked.');
@@ -94,7 +111,7 @@ function accessFor(body) {
         let current = root;
         for (const segment of path.relative(root, target).split(path.sep).filter(Boolean)) {
             current = path.join(current, segment);
-            check(allowed(current), 'Path not allowed.');
+            check(allowed(current, wide), 'Path not allowed.');
             const stat = fs.lstatSync(current, { throwIfNoEntry: false });
             if (!stat && mode === 'new' && (current === target || planned?.has(current))) continue;
             check(stat, 'File or directory not found: ' + name);
@@ -110,13 +127,14 @@ function accessFor(body) {
     }
     const canWrite = () => valid() && grants.some(g => writable(g.path));
     const trusted = () => saved.preset === 'trusted' && live().preset === 'trusted';
-    const permits = capability => saved[capability] === true && live()[capability] === true;
+    const permits = capability => (capability === 'execution' && full()) ||
+        (saved[capability] === true && live()[capability] === true);
     const readOnly = () => saved.preset === 'read' || live().preset === 'read';
     const folders = grants.map((g, i) => '@' + (i + 1) + '/ ' + path.basename(g.path) +
         (writable(g.path) ? ' (writable)' : ' (read only)'));
     // Scans check the live desktop selection once per synchronous chunk.
     // Each entry still gets its own canonical path and blocked-path checks.
-    return { resolve, scanEntry: name => resolvePath(name, 'read'), valid, canWrite, trusted, web, folders,
+    return { resolve, scanEntry: name => resolvePath(name, 'read'), valid, canWrite, trusted, full, web, folders,
         workspace: grants[0]?.path, research: saved.research, permits, readOnly, writable };
 }
 

@@ -6,6 +6,7 @@ body:not(.agent-timings) .native-timings {
 }
 
 .native-agent #agentWorkspaceBar { flex-wrap: wrap; }
+#nativeAccess[data-full="true"] { border-color: #e58b39; color: var(--text-primary); font-weight: 600; }
 #nativePCDialog {
     margin: auto;
     max-width: min(440px, 85vw);

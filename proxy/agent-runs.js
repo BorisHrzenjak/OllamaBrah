@@ -29,7 +29,7 @@ function nativeAgentEnabled() {
     return process.env.OLLAMABRAH_AGENT !== 'legacy';
 }
 
-function createRun(body = {}) {
+function createRun(body = {}, desktopFull = false) {
     const runId = generateRunId();
     const now = Date.now();
     // The local process selects new runs. Requests, replays and resumes cannot change it.
@@ -38,7 +38,7 @@ function createRun(body = {}) {
         body = {
             ...body, autoResumeOnRestart: false, yoloMode: false,
             structuredTools: require('./agent/structured').preference(body).enabled,
-            nativeAccess: require('./agent/files').captureAccess(body),
+            nativeAccess: require('./agent/files').captureAccess(body, desktopFull),
             maxComputeSteps: Math.min(20, Math.max(1, parseInt(body.maxComputeSteps, 10) || 20)),
             sessionPermissionGrants: [], approvedPlans: [], permissionDecisions: [], filesTouched: [],
             stepsCompleted: 0, lastStep: 0, resumeCount: 0,

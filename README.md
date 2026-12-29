@@ -8,10 +8,9 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 
 ---
 
-## What's New - v1.27.0
+## What's New - v1.28.0
 
-- **Native Agent is now the default.** Choose a workspace, review file changes and optionally enable Windows PC tools. Older tasks keep their original runner when you resume them.
-- **Tool requests are saved per model.** Start with standard tool calls. If a model describes actions without requesting them, try Structured JSON in Settings → Agent Mode. Normal Chat is unaffected.
+- **Full access** lets new Agent tasks work across your PC and run commands without repeated prompts. Choose it in the permissions dropdown beside the folder controls. Once confirmed, it stays on across restarts. **Ask before changes** remains the default.
 
 ---
 
@@ -65,7 +64,8 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - **Deep research** — multi-step Exa research pipeline before answering
 - **Native Agent** — list, read, search, write and edit files, organize folders in batches, read documents offline and research sources with approval. The loop preserves tool results and pauses for continuation after 20 model calls including retries.
 - **Model compatibility** — choose Standard tool calls or Structured JSON independently for each Ollama model or llama.cpp model file. JSON requires schema support, requests one action or batch at a time and shows the answer when complete. Both formats use the same permission checks.
-- **Windows PC tools** — enable system inspection, clipboard text and command execution independently. Commands and scripts require a writable working folder and one-time approval, even with trusted file access.
+- **Windows PC tools** — enable system inspection, clipboard text and command execution independently. Trusted workspace still asks before running code.
+- **Full access** — opt into PC-wide file operations, commands and scripts without per-action review. Change the permission preset to revoke it and stop active Full access tasks.
 - **Activity and outputs** — see active folders, web access and permissions beside the composer. Expand the summary for steps, inspect an inline preview, and use Open, Show in folder or Undo on supported outputs.
 - **Agent Runs** — reopen the original conversation, reconnect to a running task or explicitly continue after a pause. Select the original model first. Interrupted runs stay idle even if `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1` was set. Inspect any changes before continuing.
 - **Compatibility** — the previous Agent remains available for rollback and older tasks. Its plan prompts, YOLO mode, memory injection, skills and coding tools apply only to that runner. Recovered legacy tasks drop old session and YOLO grants.
@@ -130,7 +130,7 @@ npm start
 
 **Use Agent with a local model**
 
-Start OllamaBrah normally with `npm start`. Select a model, switch to **Agent** and choose a disposable workspace inside your allowed folders. File tools require a selected folder. Start with a simple read of a file whose contents you know. Check the activity and answer.
+Start OllamaBrah normally with `npm start`. Select a model, switch to **Agent** and choose a disposable workspace inside your allowed folders. File tools require a selected folder unless you enable Full access. Start with a simple read of a file whose contents you know. Check the activity and answer.
 
 New models use **Standard tool calls**. If the model only describes a tool or shows an example, open **Settings → Agent Mode → Tool requests** and select **Structured JSON**. Start a new task. This preference saves automatically for the selected backend and model. A different GGUF path has its own setting. Returning to Standard tool calls clears the preference. There is no automatic model switch or execution of examples.
 
@@ -146,10 +146,12 @@ Remove-Item Env:OLLAMABRAH_AGENT
 
 Start normally again to return to native. Existing runs always keep their implementation and tool format. Rollback preserves the saved files.
 
-- **Folders.** Use the access menu to add up to seven read-only or writable folders. Refer to the primary folder as `@1/`, the second as `@2/`, and so on. Selecting a different primary folder or restarting clears the extra grants and resets the preset.
+- **Folders.** Use the access menu to add up to seven read-only or writable folders. Refer to the primary folder as `@1/`, the second as `@2/`, and so on. Selecting a different primary folder or restarting clears the extra grants and resets session presets. Full access stays on.
 - **Review and recovery.** Expand activity for details. Enable model timings in Settings under Agent Mode. Stop cancels further work. Completed changes remain on disk. Reload reconnects to an active task. For an interruption, inspect the files and use Continue to resume the same task.
 - **Output actions.** Open uses the Windows file association for TXT, Markdown, PDF, PNG, JPEG and WebP files. Use Show in folder for other types, including CSV. Access is checked again on click. Undo or Undo batch applies to the most recent supported change.
-- **Permissions.** Ask before changes shows a diff or one itemized preview per batch. Read only blocks changes. Trusted workspace skips file approvals within writable grants for this session. Recycling and outbound web actions always require approval.
+- **Permissions.** Ask before changes shows a diff or one itemized preview per batch. Read only blocks changes. Trusted workspace skips file approvals within writable grants for this session and still asks before recycling.
+- **Full access.** In Agent, open **Ask before changes → Full access** and confirm **Enable Full access**. New desktop tasks can read, write, move and recycle files on local drives and run commands and scripts without prompting. The working folder defaults to your home folder. Give an absolute path for another location. Native file tools still check blocked paths, links, disabled tools and explicitly read-only folders.
+- **Turning it off.** Full access persists across restarts. Choose **Ask before changes** or **Read only** to stop active Full access tasks and clear the saved choice. **Clear folders** also turns it off. Earlier changes remain. Continue uses ordinary approvals. Local API requests cannot use this permission.
 - **File operations.** Search UTF-8 text, edit a unique match or append content. Review up to 12 items to create folders, copy, move, rename or recycle files. Existing destinations are protected. Text reads support 256 KiB and edits support 16,000 characters. File transfers support 32 MiB per file.
 - **Undo last.** Confirm the latest supported changes in the selected workspace. Undo removes unchanged creations or copies, restores text and reverses moves. It skips conflicts and leaves later edits intact. Restore recycled files manually from the Windows Recycle Bin. The local profile keeps up to 20 batches and 2 MiB of undo records including previous text. Entries expire after seven days and are pruned on the next change.
 - **Offline documents.** Agent accepts PDFs and images up to 8 MiB. It extracts up to 40 PDF pages. Image and scan recognition uses existing English data in the app profile's `tesseract-cache/eng.traineddata`. For PDFs without text, OCR covers up to 10 pages. Missing data is reported without a download.
@@ -157,13 +159,13 @@ Start normally again to return to native. Existing runs always keep their implem
 
 **Use PC tools on Windows**
 
-In Agent, open **PC tools** beside the folder controls. Enable only the capabilities you need, click **Done** and start a new task. Quitting resets all three switches.
+In Agent, open **PC tools** beside the folder controls. Enable only the capabilities you need, click **Done** and start a new task. Quitting resets the individual switches. Full access automatically enables command and script execution while it is selected.
 
 - **Inspect this PC** exposes basic system details, process names and IDs. Launching Notepad, Calculator or Paint and opening an authorized folder or supported file asks first.
 - **Clipboard** asks before each read or replacement. Read text goes to the selected model and local run history. Keep secrets off the clipboard.
 - **Commands and scripts** require Windows PowerShell for process supervision. Installed PowerShell 7 and Python are optional script runtimes. Read only blocks execution. Check the code, command, folder, timeout and purpose before choosing **Allow once**. For example, ask the agent to list the durations of local clips with an installed utility and save a report.
 
-**Approved code runs as your Windows account.** It can access files outside the selected folders, change the PC and use the network even with Web off. There is no sandbox or undo. Commands, scripts and limited output enter local run history and model context. Deny unfamiliar code. Installation requires separate consent. The app asks again for declared or recognized installs, but arbitrary code can hide an installation.
+**Code runs as your Windows account.** It can change files even in read-only or blocked folders, access private data and use the network even with Web off. There is no sandbox or undo for code. Commands, scripts and limited output enter local run history and model context. Use Full access only with trusted tasks and inputs. Web tools, clipboard access, app launches and declared or recognized installations still require consent. Arbitrary code can hide an installation.
 
 Stop ends the supervised process tree. The default timeout is 30 seconds, with a maximum of 120. Changes already made can remain. After an interruption inspect the workspace before choosing **Continue**. An uncertain command is never rerun automatically.
 
@@ -190,6 +192,8 @@ Close OllamaBrah before the Electron suite so port 3456 is available. It uses a 
 
 On Windows, `npm run test:desktop` runs real temporary processes. The optional clip check uses installed FFmpeg and ffprobe. For guided review, run `npm run test:desktop-ui -- --review`. Follow the terminal prompts for approval, denial and Stop. The test restarts its own Electron process mid-script. Choose Continue once, then check `once.txt` contains only `FIRST` and `SECOND` on separate lines and `denied.txt` is absent before closing the test window.
 
+To try Full access in a disposable profile, close OllamaBrah and run `npm run test:desktop-ui -- --full --review`. Follow the instructions above the permissions menu. A simulated model writes a temporary file outside the selected folder and reads it using real PowerShell. After the automatic restart, switch back to Ask before changes and deny the last edit. Your regular profile is unchanged.
+
 For a guided source migration check, close OllamaBrah and run `npm run test:migration -- --review`. Keep the terminal open. Three windows use a disposable profile and a simulated model. Use the blue button at the bottom of each window to advance.
 
 1. Choose **Allow once** for `result.txt`. Check “Written once.” and click **Next**. Leave the file in place.
@@ -206,8 +210,8 @@ Produces a Windows installer in `/dist`.
 
 **Publish a release**
 ```bash
-git tag -a v1.27.0 -m "Your version notes here"
-git push origin v1.27.0
+git tag -a v1.28.0 -m "Your version notes here"
+git push origin v1.28.0
 ```
 The GitHub Actions release workflow builds the installer and uploads it to the matching GitHub Release automatically.
 

@@ -15,6 +15,7 @@ if (require.main === module) {
     }
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-pc-ui-'));
     const args = [path.join(__dirname, 'electron-chat.test.js'), '--desktop'];
+    if (process.argv.includes('--full')) args.push('--full');
     if (process.argv.includes('--review')) args.push('--review-desktop');
     const launch = () => spawnSync(require('electron'), args, {
         stdio: 'inherit', env: { ...process.env, TEST_PC_PROFILE: home },

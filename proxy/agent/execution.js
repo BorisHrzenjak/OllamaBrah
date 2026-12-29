@@ -158,18 +158,20 @@ function registerExecution({ register, schema, string, access, signal, writer, d
     // Arbitrary code could reproduce any previously refused action.
     const enabled = () => access.permits('execution') && access.canWrite() && !denied.size;
     const fields = {
-        cwd: { ...string, description: 'Working folder within a writable grant. Defaults to .' },
+        cwd: { ...string, description: access.full() ? 'Local working directory. Defaults to .' : 'Working folder within a writable grant. Defaults to .' },
         purpose: { ...string, maxLength: 300 },
         timeoutSeconds: { type: 'integer', minimum: 1, maximum: 120 },
         install: { type: 'boolean', description: 'Set true for software installation. Requires separate authorization.' },
     };
     const available = runtimes();
     const languages = Object.keys(available);
-    register(schema('run_command', 'Run one installed Windows executable by name with literal arguments. No shell expansion. Requires approval.',
+    register(schema('run_command', 'Run one installed Windows executable by name with literal arguments. No shell expansion.' +
+        (access.full() ? '' : ' Requires approval.'),
         { ...fields, program: { ...string, maxLength: 100 },
             args: { type: 'array', minItems: 0, maxItems: 48, items: { type: 'string', maxLength: 1024 } } },
         ['program', 'purpose']), 'runShell', enabled, (args, approve) => execute(args, approve, false));
-    register(schema('run_script', 'Run a temporary script after review. Use relative paths and print a concise result. Installed runtimes: ' + (languages.join(', ') || 'none'),
+    register(schema('run_script', (access.full() ? 'Run a temporary script. Print' : 'Run a temporary script after review. Use relative paths and print') +
+        ' a concise result. Installed runtimes: ' + (languages.join(', ') || 'none'),
         { ...fields, runtime: { type: 'string', enum: ['powershell', 'pwsh', 'python'] },
             code: { ...string, maxLength: 16000 } }, ['runtime', 'code', 'purpose']),
     'runCode', enabled, (args, approve) => execute(args, approve, true));

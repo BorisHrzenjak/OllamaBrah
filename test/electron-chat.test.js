@@ -11,6 +11,7 @@ const { app } = require('electron');
 
 const root = path.resolve(__dirname, '..', process.argv.includes('--packaged') ? 'dist/win-unpacked/resources/app.asar' : '.');
 const desktop = process.argv.includes('--desktop') && require('./desktop-electron');
+const full = desktop && process.argv.includes('--full') && require('./full-access');
 const migration = process.argv.includes('--migration') && require('./migration.test');
 const restart = desktop && process.argv.includes('--restart');
 const home = migration ? migration.profile : desktop ? process.env.TEST_PC_PROFILE : fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
@@ -67,6 +68,7 @@ const backend = http.createServer(async (req, res) => {
     for await (const chunk of req) data += chunk;
     requests.push(JSON.parse(data));
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    if (full) return json(full.simulate(mode, requests.at(-1), home));
     if (desktop) return json(desktop.simulate(mode, requests.at(-1)));
     if (migration) return json(migration.reply(mode, requests.at(-1)));
     if (conversationMode && mode === 'report') {
@@ -164,6 +166,18 @@ async function exercise(win) {
     await until(async () => (await conversation()) && await ready(), 'startup');
     if (migration) return migration.exercise({ js, click, el, ready, history, conversation, send, model, requests,
         until, setMode(value) { mode = value; } });
+    if (full) {
+        if (restart) await until(async () => await ready() && await js('document.body.innerText.includes("Read ORBIT outside")'),
+            'previous conversation rendered');
+        if (review) {
+            win.show();
+            win.focus();
+            await until(() => win.isVisible(), 'visible Full access review');
+        }
+        await click('agentWorkflowButton');
+        return full.exercise({ home, workspace, js, ready, review, restart, requests, until, conversation, el, proxy,
+            setMode(value) { mode = value; } });
+    }
     if (desktop && restart) return desktop.resume({ home, workspace, js, ready, review, requests, until, conversation });
     if (baseline) {
         const { snapshot, compare } = require('./baseline/fixtures');
@@ -594,6 +608,7 @@ app.once('browser-window-created', (_, win) => {
     wc.once('did-finish-load', () => exercise(win).then(() => {
         // The migration button closes the app via its real title-bar handler.
         if (migration && process.env.TEST_PHASE !== 'seed') return;
+        if (full && review) return;
         if (desktop && !restart) return; // The first process exits mid-script.
         if (review && desktop) return console.log('Check once.txt and the final answer, then close OllamaBrah.');
         if (review && conversationMode) return console.log('Check the single report in the original conversation, then close OllamaBrah.');

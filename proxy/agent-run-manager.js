@@ -77,11 +77,18 @@ function scheduleRun(runId, body = {}) {
     });
 }
 
-function startAgentRun(body = {}) {
-    const run = createRun(body);
-    activeAgentRuns.set(run.id, { subscribers: new Set(), cancelled: false, terminal: false, controller: new AbortController() });
+function startAgentRun(body = {}, desktopFull = false) {
+    const run = createRun(body, desktopFull);
+    activeAgentRuns.set(run.id, { subscribers: new Set(), cancelled: false, terminal: false, controller: new AbortController(),
+        full: run.requestBody.nativeAccess?.preset === 'full' });
     scheduleRun(run.id, body);
     return getRun(run.id);
+}
+
+function cancelFullAccessRuns() {
+    for (const [id, active] of activeAgentRuns) {
+        if (active.full) cancelActiveRun(id, 'Full access revoked.');
+    }
 }
 
 function resumeAgentRun(runId, body = {}, options = {}) {
@@ -146,6 +153,7 @@ module.exports = {
     resumeAgentRun,
     attachRunStream,
     cancelActiveRun,
+    cancelFullAccessRuns,
     listRuns,
     getRun,
 };

@@ -500,21 +500,29 @@ document.addEventListener('DOMContentLoaded', async () => {
             setAgentResearchMode(agentResearchMode, { persist: false });
             nativeAccess.hidden = nativeUndo.hidden = false;
             nativePC.hidden = false;
+            const full = state.preset === 'full';
+            nativeAccess.dataset.full = String(full);
+            nativeAccess.title = full ? 'Full access stays on after restart. Select Ask before changes to turn it off.' : 'Agent permissions';
+            document.getElementById('executionAccess').textContent = full
+                ? 'Full access runs commands and scripts without asking. Change Agent permissions to turn it off.'
+                : 'Requires a writable folder and approval every time.';
             const active = [];
             for (const input of pcControls) {
                 const capability = input.dataset.capability;
-                input.checked = !!state[capability];
+                input.disabled = full && capability === 'execution';
+                input.checked = input.disabled || !!state[capability];
                 if (input.checked) active.push(capability);
             }
             nativePC.dataset.enabled = String(active.length > 0);
             nativePC.textContent = 'PC tools · ' + (active.length || 'Off');
-            nativePC.title = active.length ? 'Enabled for this session · ' + active.join(', ') : 'Enable optional PC tools';
+            nativePC.title = active.length ? 'Enabled · ' + active.join(', ') : 'Enable optional PC tools';
             nativeAccess.value = state.preset;
             nativeRoots = [state.workspace, ...state.extra.map(g => g.path)];
             agentWorkspaceRoot = state.workspace;
             renderAgentWorkspace();
             const grant = readOnly => readOnly || state.preset === 'read' ? 'Read only' : 'Writable';
-            document.getElementById('agentWorkspaceLabel').textContent = state.workspace ? '@1/ · ' + grant(false) : 'Files';
+            document.getElementById('agentWorkspaceLabel').textContent = full ? 'Working folder' : state.workspace ? '@1/ · ' + grant(false) : 'Files';
+            if (full && !state.workspace) agentWorkspacePathEl.textContent = agentWorkspacePathEl.title = 'Home folder';
             document.getElementById('nativeGrants').replaceChildren(...state.extra.map((g, i) => {
                 const line = document.createElement('div');
                 line.title = g.path;
@@ -7806,13 +7814,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                     }
                 }
                 pendingSkillName = null;
-                const runResponse = await fetch(`${PROXY_BASE}/api/agent/runs`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(agentBody),
-                });
-                if (!runResponse.ok) throw new Error(`Agent API Error: ${runResponse.status}`);
-                const runRecord = await runResponse.json();
+                let runRecord;
+                if (nativeAccess.dataset.full === 'true') {
+                    runRecord = await window.electronAPI.workspace.startFull(agentBody);
+                } else {
+                    const runResponse = await fetch(PROXY_BASE + '/api/agent/runs', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(agentBody),
+                    });
+                    if (!runResponse.ok) throw new Error('Agent API Error: ' + runResponse.status);
+                    runRecord = await runResponse.json();
+                }
                 currentAgentRunId = runRecord.id;
                 if (currentAbortController.signal.aborted) {
                     await fetch(PROXY_BASE + '/api/agent/runs/' + encodeURIComponent(runRecord.id) + '/cancel', { method: 'POST' });

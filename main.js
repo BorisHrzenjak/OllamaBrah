@@ -346,6 +346,13 @@ function prepareProxyEnvironment() {
 // Extra grants and trusted mode last only for this desktop session.
 let extraFolders = [];
 let filePreset = 'ask';
+function setFilePreset(next) {
+    if (filePreset === next) return;
+    if (next === 'full' || filePreset === 'full') store.set('agentFullAccess', next === 'full');
+    const revoke = filePreset === 'full';
+    filePreset = next;
+    if (revoke) require('./proxy/agent-run-manager').cancelFullAccessRuns();
+}
 const desktopTools = { desktop: false, clipboard: false, execution: false };
 function desktopSelection() {
     return {
@@ -545,13 +552,17 @@ function registerIpcHandlers() {
         return val !== undefined ? val : def;
     });
     ipcMain.handle('store:set', (_e, key, val) => {
+        if (typeof key !== 'string' || key.split('.')[0] === 'agentFullAccess') throw new Error('Use Agent permissions.');
         if (key === 'agentWorkspaceRoot') {
             extraFolders = [];
-            filePreset = 'ask';
+            if (filePreset !== 'full') setFilePreset('ask');
         }
         store.set(key, val);
     });
-    ipcMain.handle('store:delete', (_e, key) => { store.delete(key); });
+    ipcMain.handle('store:delete', (_e, key) => {
+        if (key === 'agentFullAccess') setFilePreset('ask');
+        store.delete(key);
+    });
     ipcMain.handle('store:getAll', () => store.store);
 
     // Tabs
@@ -717,6 +728,7 @@ function registerIpcHandlers() {
     });
 
     const { nativeAgentEnabled } = require('./proxy/agent-runs');
+    if (nativeAgentEnabled() && store.get('agentFullAccess') === true) filePreset = 'full';
     function checkDesktopSender(event) {
         if (!nativeAgentEnabled() || event.senderFrame !== win?.webContents.mainFrame ||
             require('node:url').fileURLToPath(event.senderFrame.url) !== path.join(__dirname, 'renderer', 'chat.html')) {
@@ -727,6 +739,12 @@ function registerIpcHandlers() {
     ipcMain.handle('workspace:tool-format', (event, model, enabled) => {
         checkDesktopSender(event);
         return require('./proxy/agent/structured').preference(model, enabled);
+    });
+
+    ipcMain.handle('workspace:start-full', (event, body) => {
+        checkDesktopSender(event);
+        if (filePreset !== 'full') throw new Error('Full access is off. Check Agent permissions.');
+        return require('./proxy/agent-run-manager').startAgentRun(body, true);
     });
 
     ipcMain.handle('workspace:capability', async (event, name, enabled) => {
@@ -779,15 +797,17 @@ function registerIpcHandlers() {
         if (error) throw new Error(error);
     });
 
-    ipcMain.handle('workspace:native', async (_event, action, undoId) => {
+    ipcMain.handle('workspace:native', async (event, action, undoId) => {
         if (!nativeAgentEnabled()) return null;
+        checkDesktopSender(event);
         const { latestUndo, undo } = require('./proxy/agent/changes');
         const { workspace } = desktopSelection();
+        const workingFolder = state => state.workspace || (state.preset === 'full' ? require('node:os').homedir() : null);
         const { accessFor, captureAccess, workspaceRoot } = require('./proxy/agent/files');
         let message = '';
         if (action === 'clear') {
             extraFolders = [];
-            filePreset = 'ask';
+            setFilePreset('ask');
             store.set('agentWorkspaceRoot', null);
         } else if (action === 'add-read' || action === 'add-write') {
             if (!workspace || extraFolders.length >= 7) throw new Error('Select a primary folder first. Limit 8 folders.');
@@ -796,15 +816,26 @@ function registerIpcHandlers() {
                 title: readOnly ? 'Add read-only folder' : 'Add writable folder', properties: ['openDirectory'],
             });
             if (!result.canceled && desktopSelection().workspace === workspace) {
-                const folder = workspaceRoot(result.filePaths[0]);
+                const folder = workspaceRoot(result.filePaths[0], filePreset === 'full');
                 if ([workspace, ...extraFolders.map(f => f.path)].some(p => path.relative(p, folder) === '')) {
                     throw new Error('Folder already selected.');
                 }
                 extraFolders = [...extraFolders, { path: folder, readOnly }];
-                if (filePreset === 'trusted') filePreset = 'ask';
+                if (filePreset === 'trusted') setFilePreset('ask');
             }
         } else if (action === 'read' || action === 'ask') {
-            filePreset = action;
+            setFilePreset(action);
+        } else if (action === 'full' && filePreset !== 'full') {
+            const result = await dialog.showMessageBox(win, {
+                type: 'warning', buttons: ['Cancel', 'Enable Full access'], defaultId: 0, cancelId: 0,
+                message: 'Allow the Agent to work across this PC without asking?',
+                detail: 'New Agent tasks can read, change and recycle files outside selected folders and run commands and scripts as you. ' +
+                    'Code can access private data, use the network and cause permanent damage. There is no sandbox or undo for code.\n\n' +
+                    'This stays on after restart. Select Ask before changes to turn it off and stop active Full access tasks.',
+            });
+            if (result.response === 1) setFilePreset('full');
+        } else if (action === 'trusted' && !workspace) {
+            message = 'Select a folder before choosing Trusted workspace.';
         } else if (action === 'trusted' && workspace) {
             const result = await dialog.showMessageBox(win, {
                 type: 'warning', buttons: ['Cancel', 'Trust folders'], defaultId: 0, cancelId: 0,
@@ -812,9 +843,9 @@ function registerIpcHandlers() {
                 detail: [workspace, ...extraFolders.filter(f => !f.readOnly).map(f => f.path)].join('\n') +
                     '\nRecycling and outbound web requests still require approval.',
             });
-            if (result.response === 1 && desktopSelection().workspace === workspace) filePreset = 'trusted';
+            if (result.response === 1 && desktopSelection().workspace === workspace) setFilePreset('trusted');
         } else if (action === 'undo') {
-            const preview = latestUndo(workspace);
+            const preview = latestUndo(workingFolder(desktopSelection()));
             if (undoId !== undefined && preview?.id !== undoId) throw new Error('Undo history changed. Review the latest change.');
             if (!preview) message = 'No recent changes to undo.';
             else {
@@ -824,13 +855,14 @@ function registerIpcHandlers() {
                     detail: preview.actions.join('\n'),
                 });
                 if (choice.response === 1) {
-                    const access = accessFor({ nativeAccess: captureAccess({ workspaceRoot: workspace }) });
+                    const access = accessFor({ nativeAccess: captureAccess({ workspaceRoot: workspace }, filePreset === 'full') });
                     message = undo(access, preview).map(r => r.action + ' — ' + (r.error || r.status)).join('\n');
                 }
             }
         }
         const state = desktopSelection();
-        return { ...state, message, undoId: state.workspace && latestUndo(state.workspace)?.id };
+        const folder = workingFolder(state);
+        return { ...state, message, undoId: folder && latestUndo(folder)?.id };
     });
 }
 

@@ -142,6 +142,9 @@ function createTools(run, writer, signal, report = () => {}) {
             const keys = desktop ? [target] : [target].flat().map(value => (Array.isArray(target) ? 'change' : name) + ':' +
                 (process.platform === 'win32' ? value.toLowerCase() : value));
             check(!keys.some(key => denied.has(key)), 'User denied');
+            if (access.full() && !denied.size && !preview.installation &&
+                ['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'manage_files',
+                    'run_command', 'run_script'].includes(name)) return 'full';
             if (allowTrust && access.trusted() && !denied.has('execution')) return 'trusted';
             const allowed = await promptPermission(writer, name, preview, desktop ? 'critical' : 'high', null, desktop);
             if (!allowed) keys.forEach(key => denied.add(key));
@@ -154,6 +157,7 @@ function createTools(run, writer, signal, report = () => {}) {
         return tool.execute(args, approve);
     }
     return { definitions: [...registry.values()].map(t => t.definition), dispatch, denied, folders: access.folders,
+        full: access.full(), workspace: access.workspace,
         missingSearch: hasWeb() && !provider };
 }
 

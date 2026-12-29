@@ -110,7 +110,7 @@ async function exercise() {
         { status(n) { assert.equal(n, 202); return this; }, json(r) { assert(r.ok); } });
     for (const backend of ['ollama', 'llamacpp']) {
         const cpp = backend === 'llamacpp';
-        const start = (script, extra = {}) => {
+        const start = (script, extra = {}, desktopFull = false) => {
             requests.length = 0;
             responses = [...script];
             return manager.startAgentRun({
@@ -119,7 +119,7 @@ async function exercise() {
                 conversationId: 'original', options: { num_ctx: 8192, temperature: 0.13, seed: 33, num_predict: 444 },
                 think: true, yoloMode: true, sessionPermissionGrants: ['write_file'],
                 _researchPolicy: 'auto', _memoryPolicy: 'inject_and_extract', _skillHint: 'unused hint', ...extra,
-            }).id;
+            }, desktopFull).id;
         };
 
         const descriptor = { model: 'new.model:1.0', backend };
@@ -388,6 +388,21 @@ async function exercise() {
         await finish(legacy);
         assert(requests[1].tools.some(t => t.function.name === 'readFile'));
         console.log('PASS native streaming, settings, sequencing, permissions, replay, budget and routing', backend);
+        native.bindSelection(() => ({ workspace, preset: 'full' }));
+        const outside = path.join(root, backend + '-outside.txt');
+        const wide = start([{ calls: [write(outside, 'FULL')] }], { maxComputeSteps: 1 }, true);
+        assert.equal((await finish(wide)).pauseReason, 'compute_budget');
+        assert.equal(events(wide, 'permission_request').length, 0);
+        assert.equal(fs.readFileSync(outside, 'utf8'), 'FULL');
+        assert.match(requests[0].messages[0].content, /Full access/);
+        responses.push({ calls: [write(outside, 'unexpected')] }, answer);
+        resume(wide, { extendBudgetBy: 2 });
+        assert.equal((await finish(wide)).requestBody.nativeAccess.preset, 'ask');
+        assert.doesNotMatch(requests[1].messages[0].content, /Full access/);
+        assert(!requests[1].tools.some(t => t.function.name === 'run_command'));
+        assert.equal(fs.readFileSync(outside, 'utf8'), 'FULL');
+        native.bindSelection(null);
+        console.log('PASS Full access applies only to a new desktop task, never to Continue', backend);
         if (process.platform === 'win32') {
             native.bindSelection(() => ({ workspace, execution: true }));
             const unavailable = 'ollamabrah-fixture-missing';
