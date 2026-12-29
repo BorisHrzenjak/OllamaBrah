@@ -284,7 +284,8 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 - [x] Shared task success meets or exceeds baseline on the [tested rollout configurations](#m5-rollout-results), with no unauthorized changes. Compare time, model calls and approval friction. Document outstanding limitations. Cydonia requires explicit Structured JSON on both backends.
 - [x] History, settings, Chat and new tasks survive upgrade and restart. Rollback has been exercised without losing conversations or replaying operations. Evidence covers source Electron with simulated inference only.
-- [ ] Manual review confirms a clean Windows install, offline file work, both real backends, optional web access, missing optional runtimes, interruption and app shutdown. A simulated Electron test alone cannot confirm these.
+- [x] The user confirmed [source Electron file work with real Ollama models](PROGRESS.md#real-model-check) on the default native Agent. Qwen used Standard tool calls and Cydonia used Structured JSON. Model preferences persisted after restart.
+- [ ] Manual Windows package review confirms a clean install, offline file work, both real backends, optional web access, missing optional runtimes, interruption and app shutdown. The user skipped manual llama.cpp testing because no model was configured. Automated comparisons remain separate evidence.
 - [ ] Reconcile the checklist and handoff with observed results. If a release is separately requested, verify the installer is attached to the GitHub release.
 
 #### M5 matched comparison

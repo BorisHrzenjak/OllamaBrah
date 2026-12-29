@@ -7,14 +7,14 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 - **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
 - **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
-- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. Through M5.4b implemented — manual verification pending for the new default and saved formats. Guided source migration confirmed in `ff9b1b9`. M5.4c awaits explicit build approval.
+- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. M5.1 through M5.4b implemented. User confirmed the guided source migration (`ff9b1b9`) and the native default and saved formats on Ollama (`5a3b06e`). M5.4c blocked pending explicit build approval.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.27.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Have the user launch `npm start` with no Agent overrides and perform the [real-model check](#real-model-check) on the default native Agent.
+Obtain [explicit approval](plan.md#git-and-build-approval) for a local Windows test build with publishing disabled (`npm run build -- --publish never`).
 
 ## M5 migration
 
@@ -108,10 +108,11 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 
 ## Real model check
 
-- Inline Node calls used `test/baseline/fixtures.js` to seed `%TEMP%\ollamabrah-review-CWi03m`. The `Ollama`, `Cydonia` and `llama.cpp` folders each contain a separate `workspace`. Recreate with `seed` in fresh temporary directories if removed.
-- Try Ollama Qwen with Standard tool calls and Ollama Cydonia with Structured JSON. Keep Web and PC tools off. Read notes.md, create report.txt containing `Orion | Ada | 14 May` and verify the notes remain intact. Check settings after switching models and reopening the app.
-- Repeat on llama.cpp if a local GGUF is configured. No GGUF was found under the default `C:\llama.cpp` directory. The automated llama.cpp comparisons used the local runner with Ollama's weight blobs directly.
+- User confirmed the source Electron review on Ollama, including switching models and retaining each format after restart. Both runs used `%TEMP%\ollamabrah-review-CWi03m\Ollama\workspace`.
+- Read-only Node inspection of the two test runs showed one read of `notes.md` and one approved write to `report.txt` each. Qwen 3.5 9B (Standard tool calls) requested `Project Orion|Ada|14 May`. Cydonia 24B (Structured JSON) replaced it.
+- Inline Node checks using `test/baseline/fixtures.js` (`seed` and `snapshot`) confirmed all eight original files and the guard were unchanged. Only the final report was available on disk, containing `Project Orion|Owner Ada|Due 14 May\n`.
+- User skipped the manual llama.cpp check because no model was configured. Earlier automated llama.cpp comparisons used Ollama weight blobs directly.
 
 ## Findings and gaps
 
-- Manual Windows checks remain for clean install, offline files, both real backends, optional web, missing runtimes, interruption and shutdown. M5.4c packaging awaits explicit build approval after implementation. No release requested.
+- M5.4c still requires a Windows package and manual checks for clean installation, offline file work, real backends, optional web, missing optional runtimes, interruption and shutdown. No release requested.
