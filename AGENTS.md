@@ -12,6 +12,8 @@
 
 6. **Every new GitHub release must include the Windows executable as a release asset** — a release is not complete unless the built `.exe` installer is attached on the GitHub release page, not just the tag or source archives.
 
+7. **Preserve Markdown headings in annotated release tags.** Use `git tag -a --cleanup=whitespace` with `-F` for prepared notes. Compare the tag contents with the notes before pushing. The default cleanup can strip heading lines as comments. Verify the published notes and uploaded installer after the workflow finishes.
+
 ## Git, GitHub and build approvals
 
 - Save authorized local progress on a separate branch through full testing. Stage and commit only files belonging to the overhaul. Milestone approval alone grants no Git permissions. See the [current authorization](plan.md#git-and-build-approval) before writing to Git.

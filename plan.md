@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The owner authorized local progress saves through M5 and v1.28.0 release preparation on `feature/native-desktop-agent`, including reconciliation of the upstream README on that branch. Keep the branch separate. The one-time [local Windows v1.28.0 test installer](#m5-windows-package-review) build is complete. Further builds, tags, pushes, GitHub changes and publication remain on hold under the [approval rules](AGENTS.md#git-github-and-build-approvals). Merging into `main` requires separate explicit approval after testing.
+The owner approved M5 with documented limitations, then explicitly authorized merging `feature/native-desktop-agent` into `main`, pushing to GitHub and publishing v1.28.0 through the Windows release workflow. The earlier [local test installer](#m5-windows-package-review) is separate from the release build. Future builds and releases require their own [approval](AGENTS.md#git-github-and-build-approvals).
 
 ## Reuse and responsibilities
 
@@ -389,8 +389,8 @@ The [rollout measurements](test/baseline/rollout-results.csv) use the M0 task ID
 
 - [x] Reconcile the upstream README on the feature branch. Commit `370eb66` includes `origin/main` at `3c19982`. Only whitespace differed upstream.
 - [x] Update [What's New and usage](README.md), repair the M1 reference and prepare the [annotated tag message](releases/v1.28.0.md). The [release workflow](.github/workflows/release.yml) supplies the What's New and Installation headings.
-- [ ] On separate owner approval, refresh the branch comparison and integrate the reviewed changes into `main`.
-- [ ] Only when authorized, push the reviewed branch and v1.28.0 tag for publication. Verify the resulting release includes `Ollama-Brah-Setup-1.28.0.exe`, its blockmap and `latest.yml`.
+- [x] Refreshed `origin/main` at `3c19982` and fast-forwarded `main` to the reviewed `feature/native-desktop-agent` commit `b418227`. Pushed `main` and the annotated `v1.28.0` tag atomically.
+- [x] [Release workflow 52593966675](https://github.com/BorisHrzenjak/OllamaBrah/actions/runs/52593966675) succeeded. Verified that the public [v1.28.0 release](https://github.com/BorisHrzenjak/OllamaBrah/releases/tag/v1.28.0) is marked latest and includes `Ollama-Brah-Setup-1.28.0.exe`, its blockmap and `latest.yml`. The published body contains the prepared notes after a direct correction.
 
 ## Later
 

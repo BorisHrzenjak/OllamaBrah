@@ -7,13 +7,13 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 - **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`), M4 desktop tools (`defd6a1`) and M5 verification and migration (tested revision `2b50e8c`).
 - **Last manual review** — [M5](plan.md#m5--verification-and-migration) approved with documented limitations. M5.4c.2c [F3 comparison](plan.md#m5-windows-package-review) complete for tested scope. Installed llama.cpp and PowerShell worker checks were skipped. Clean installation was deferred.
-- [Release preparation](plan.md#v1280-release-preparation) complete locally on `feature/native-desktop-agent`. `git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main` found only README whitespace changes upstream. `git merge --no-commit --no-ff -Xignore-space-at-eol origin/main` incorporated `3c19982` in `370eb66`. Local `main` remains `b243a79`.
-- The one-time local v1.28.0 build approval is used. No further builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
-- Version 1.28.0 in [package.json](package.json), lockfile and [README](README.md). [Release notes](releases/v1.28.0.md) prepared for the annotated tag. Checked relative links, heading anchors and staged whitespace. No new application code or QA run during release prep.
+- **Published** — [v1.28.0](https://github.com/BorisHrzenjak/OllamaBrah/releases/tag/v1.28.0) at `b418227`. After refreshing `origin/main`, ran `git switch main` and `git merge --ff-only --quiet feature/native-desktop-agent`. Only documentation changed after `2b50e8c`.
+- `git tag -a --cleanup=whitespace v1.28.0 -F releases/v1.28.0.md` preserved headings. Verified the annotation and pushed `main` and `v1.28.0` together using `git push --atomic`. [Windows build](https://github.com/BorisHrzenjak/OllamaBrah/actions/runs/52593966675) succeeded. Release initially showed the commit subject. Corrected with `gh release edit` and verified the [prepared notes](releases/v1.28.0.md) via `gh api`.
+- Confirmed latest public release, installer, blockmap and update metadata. Streamed the public installer (223,881,138 bytes) without running it. SHA-512 matched `latest.yml` and SHA-256 matched GitHub (`f5672ec749bf15dc95e0a693dcb6b786af8499afe972a0253cbca021e59c2018`). The local test installer is a separate build.
 
 ## Next action
 
-Wait for explicit owner approval before integrating `feature/native-desktop-agent` into `main`. A local merge does not authorize pushing, tagging, building or publishing.
+Wait for the owner’s next task on `main`. Preserve unrelated Remotion, worktree and historical files. Future releases need separate approval.
 
 ## Independent QA handoff
 

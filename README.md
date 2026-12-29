@@ -229,11 +229,11 @@ Produces a Windows installer in `/dist`.
 After approval, use the reviewed release commit on `main`. The [release workflow](.github/workflows/release.yml) uses the annotated tag message as the release notes. Pushing the tag triggers a Windows build and publication.
 
 ```bash
-git tag -a v1.28.0 -F releases/v1.28.0.md
+git tag -a --cleanup=whitespace v1.28.0 -F releases/v1.28.0.md
 git push origin v1.28.0
 ```
 
-Verify that the GitHub release includes `Ollama-Brah-Setup-1.28.0.exe`, its blockmap and `latest.yml`.
+Compare the published description with the prepared notes. If the workflow used the commit subject, restore the notes and retain the installation section. Verify that the GitHub release includes `Ollama-Brah-Setup-1.28.0.exe`, its blockmap and `latest.yml`.
 
 ---
 
