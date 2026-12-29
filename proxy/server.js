@@ -58,7 +58,7 @@ reloadSkills();
 
 const extensionOrigin = 'chrome-extension://gkpfpdekobmonacdgjgbfehilnloaacm';
 const serverInstance = app.listen(PORT, '127.0.0.1', () => {
-    console.log(`OllamaBro CORS Proxy server running on http://localhost:${PORT}`);
+    console.log(`OllamaBrah CORS Proxy server running on http://localhost:${PORT}`);
     console.log(`Allowing CORS origin: ${extensionOrigin}`);
     console.log(`Proxying requests from /proxy/* to ${getConfiguredOllamaBaseUrl()}`);
 

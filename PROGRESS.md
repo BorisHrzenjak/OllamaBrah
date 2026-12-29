@@ -7,30 +7,33 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 - **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
 - **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
-- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. User confirmed guided migration (`ff9b1b9`), Ollama settings (`5a3b06e`) and Full access (`99c7742`). M5.4c [Windows package review](plan.md#m5-windows-package-review) blocked pending explicit build approval.
+- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. M5.4b.2 QA-01 and QA-04 implemented — external verification pending. M5.4c [Windows package review](plan.md#m5-windows-package-review) blocked pending explicit build approval.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.28.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Obtain explicit approval for a local Windows v1.28.0 test build with publishing disabled and a [separate output directory](plan.md#m5-windows-package-review).
+Collect the external tester's [focused QA-01 and QA-04 results](qa/PLAYBOOK.md#focused-follow-up-for-qa-01-and-qa-04) from the owner. The owner reserved QA execution for that agent. Do not run QA here.
+
+## Independent QA handoff
+
+- [Independent report reviewed](plan.md#m5-independent-qa) — INCOMPLETE. The owner used DeepSeek via OpenRouter. The report inherited a Qwen tester label from [the assignment](qa/QWEN.md), now corrected for future runs. Local evidence is in `logs/qa/2026-12-29T08-39-00-652Z-4428/FINAL.md`.
+- External `npm run qa` recorded 18 PASS and two KNOWN legacy PDF misses before these fixes. Ollama reproduced the format limitations. B3/B4, hands-on and package checks remain incomplete.
+- [Launcher](test/run-electron.js) now removes only its own profile after Electron exits. [Proxy](proxy/server.js) and [renderer](renderer/chat.js) diagnostics use OllamaBrah. [QA runner](qa/run.js) requires cleanup and startup evidence. No QA run here by owner request.
 
 ## M5 Full access
 
-- The user requested remembered PC-wide files and commands. Only new desktop tasks can use the grant. [Main](main.js) checks the window and cancels elevated work on downgrade. [Continue](proxy/llm.js) drops the preset. The HTTP API, legacy YOLO and generic settings writes cannot enable it.
 - Windows Node 24.15.0 reruns passed `npm test`, `node test/native-files.test.js`, `npm run test:native`, `npm run test:desktop` and `npm run test:files` with and without `-- llamacpp`. Both simulated adapters checked new tasks and continuation. Real models have not exercised Full access.
 - M5.4b.1 verified in source. The user confirmed `npm run test:desktop-ui -- --full --review` passed, explicitly including persistence after restart. The [review](test/full-access.js) used simulated Ollama and real PowerShell to check ORBIT outside the workspace and denial after switching back.
 - Electron 28.3.3 passed `npm run test:desktop-ui` (default and `-- --full`), `npm run test:migration` and `npm run test:electron` (default, `-- --legacy`, `-- --files` and `-- --conversation`).
 
 ## M5 migration
 
-- [Test harness](test/migration.test.js) seeds an older profile with SQLite history, settings and an interrupted append, then tests a copy using simulated Ollama `qwen3:qa`.
 - `npm run test:migration` passed native → legacy → native. The original profile stayed byte-identical. Only `result.txt` was added. One change and one answer persisted.
 - [Startup](proxy/llm.js) no longer honors `AGENT_AUTO_RESUME_INTERRUPTED_RUNS=1`. An interrupted append stayed idle and `log.txt` remained `start!`. Only explicit continuation requested inference.
 - [Event replay](proxy/agent-run-manager.js) marked expired plan and permission requests resolved. Legacy continuation used legacy tools without stale session or YOLO grants.
 - The user completed `npm run test:migration -- --review` on `0efe0f1` and confirmed all three windows opened correctly and everything passed. This covers source Electron with simulated inference.
-- After switchover, automated Electron selected Structured JSON in Settings, verified a native write and the saved option on restart, and confirmed Chat and legacy requests kept their normal formats.
 
 ## M4 manual review
 
@@ -79,8 +82,6 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 | `npm run test:desktop` and `npm run test:desktop-ui` | Windows process and child cleanup, 1 s and 2 s clips, approvals, Stop and restart passed |
 | `npm run test:migration` | [M5 source comparison](plan.md#m5-migration-review) passed |
 
-- Above Electron tests used simulated models. Simulations ran without execution except for the explicit PC scenarios.
-- Local links, checklist counts, version agreement, `node --check` on changed scripts and `git diff --cached --check` passed.
 
 ## Matched comparison
 

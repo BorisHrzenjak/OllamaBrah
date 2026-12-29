@@ -287,6 +287,8 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] M5.4a Update version and user documentation for current behavior under [project rules](AGENTS.md). Run applicable Node and source Electron checks. Document real prerequisites and unsupported capabilities.
 - [x] M5.4b Refresh documentation and rerun source checks after switchover.
 - [x] M5.4b.1 Add the remembered [Full access](#full-access) preset and test its boundaries in source before packaging.
+- [x] Prepare [independent QA instructions](qa/QWEN.md), [procedures](qa/PLAYBOOK.md), a source runner and disposable checks for the owner's external coding agent.
+- [x] M5.4b.2 Address QA-01 and QA-04. Move single-session profile cleanup to the parent process and correct startup and renderer diagnostic branding.
 - [ ] M5.4c Once implementation is complete and the user [approves a build](#git-and-build-approval), build and test the Windows package.
 
 **Acceptance**
@@ -295,8 +297,18 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] History, settings, Chat and new tasks survive upgrade and restart. Rollback has been exercised without losing conversations or replaying operations. Evidence covers source Electron with simulated inference only.
 - [x] The user confirmed [source Electron file work with real Ollama models](PROGRESS.md#real-model-check) on the default native Agent. Qwen used Standard tool calls and Cydonia used Structured JSON. Model preferences persisted after restart.
 - [x] The user confirmed the [guided Full access review](#m5-full-access-review) on `99c7742`, including persistence after restart. The test covered the initial warning, a file and command outside the workspace without further prompts, and denial after switching back to Ask before changes.
+- [x] Review the [external QA results](#m5-independent-qa). The report is incomplete. Keep owner confirmations, missing coverage and open findings separate.
+- [ ] External tester confirms QA-01 cleanup after success and failure, shared profile continuity and QA-04 diagnostic text using the [focused follow-up](qa/PLAYBOOK.md#focused-follow-up-for-qa-01-and-qa-04).
 - [ ] Manual Windows package review confirms a clean install, offline file work, both real backends, optional web access, missing optional runtimes, interruption and app shutdown. The user skipped manual llama.cpp testing because no model was configured. Automated comparisons remain separate evidence.
 - [ ] Reconcile the checklist and handoff with observed results. If a release is separately requested, verify the installer is attached to the GitHub release.
+
+#### M5 independent QA
+
+- The owner identified DeepSeek through OpenRouter as the tester. The original assignment supplied the wrong tester label in the local report, `logs/qa/2026-12-29T08-39-00-652Z-4428/FINAL.md`. Preserve the report unchanged. Keep raw logs local.
+- On the v1.28.0 checkout at `6f489f6` with uncommitted QA changes, 18 source groups passed and two reproduced the known legacy PDF miss. Native simulations passed 19/19 per adapter. The tester reported no unintended changes or network flags in 110 simulated matrix cases or the real Ollama runs. No P0–P2 application regression was established in this scope.
+- B1/B2 covered all three installed local chat models. Gemma 4 12B passed 11/11 in each format. QA-02 reproduced Qwen 3.5 9B at 11/11 Standard and 10/11 JSON (organization). QA-03 reproduced Cydonia 24B at 11/11 JSON and 2/11 Standard (no tool calls). Keep the [per-model choices](#m5-rollout-results).
+- QA-01 and QA-04 are implemented — external verification pending. The [Node launcher](test/run-electron.js) owns each new standalone Electron test profile and retries cleanup after child exit. Desktop restart and migration keep their own parent launchers. Existing profiles are untouched. The [proxy](proxy/server.js) and [renderer](renderer/chat.js) use OllamaBrah in diagnostics. Conversation storage keys are unchanged.
+- B3/B4 lacked a running llama.cpp target. The external tester did not perform C1–C6, D1–D7, E1–E11 or F1–F3. Earlier owner reviews cover the C scenarios on their respective source revisions. They do not establish a fresh manual pass on this checkout or a Windows installation. The [playbook](qa/PLAYBOOK.md) retains the outstanding checks.
 
 #### M5 Full access review
 

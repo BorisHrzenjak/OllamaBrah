@@ -188,7 +188,7 @@ npm run test:electron -- --files
 npm run test:electron -- --conversation
 ```
 
-Close OllamaBrah before the Electron suite so port 3456 is available. It uses a temporary profile and a simulated local model. To try the guided conversation check with real file buttons, run `npm run test:electron -- --review-conversation` and follow the terminal prompts. The sample folder is removed on exit.
+Close OllamaBrah before the Electron suite so port 3456 is available. Use `npm run test:electron` so the launcher can remove its entire temporary profile after Electron exits. Tests use a simulated local model. For the guided conversation check with real file buttons, run `npm run test:electron -- --review-conversation` and follow the terminal prompts. Inspect the sample files before closing the test window.
 
 After building, run `npm run test:electron -- --packaged` to check the archive under `dist/win-unpacked`. For a custom build output directory, use `--packaged=dist/my-test` in place of `--packaged`. The test checks the app name, version and Windows process supervisor before loading the archive. A clean installation still needs a separate manual check.
 
@@ -203,6 +203,10 @@ For a guided source migration check, close OllamaBrah and run `npm run test:migr
 3. The native Agent returns. Check “return agent reply” and the earlier messages. Click **Finish review** to remove the test files.
 
 The test checks `ORBIT` in `result.txt` and `start!` in `log.txt` automatically. The terminal prints the folder path if you want to inspect them before finishing. Undo removes the output needed for this check.
+
+**Independent QA with an external coding agent**
+
+Give the external coding agent [the QA assignment](qa/QWEN.md) and access to this checkout. The [playbook](qa/PLAYBOOK.md) covers automated source tests, optional real models, disposable desktop exercises and Windows package checks. Close OllamaBrah before starting. `npm run qa` runs the scripted source suite and writes local evidence to `logs/qa`. It does not build the app. Real models and installed-app review are separate.
 
 **Build a distributable**
 ```bash

@@ -3564,7 +3564,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function getModelStorageKey(model) {
         const key = `${storageKeyPrefix}v2_${encodeModelStorageName(model)}`;
-        console.log('[OllamaBro] getModelStorageKey - Model:', model, 'Generated Key:', key);
+        console.log('[OllamaBrah] getModelStorageKey - Model:', model, 'Generated Key:', key);
         return key;
     }
 
@@ -3611,7 +3611,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     async function loadModelChatState(modelToLoad) {
-        console.log('[OllamaBro] loadModelChatState - Attempting to load for model:', modelToLoad);
+        console.log('[OllamaBrah] loadModelChatState - Attempting to load for model:', modelToLoad);
         if (!chrome.storage || !chrome.storage.local) {
             console.warn('Chrome storage API not available.');
             return { conversations: {}, activeConversationId: null, systemPrompt: '', contextLimitOverride: null, params: null };
@@ -3630,23 +3630,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!isModelChatStateObject(modelSpecificData) && storageResult[legacyKey] && isModelChatStateObject(storageResult[legacyKey])) {
                 modelSpecificData = storageResult[legacyKey];
                 loadedFromLegacy = true;
-                console.log(`[OllamaBro] loadModelChatState - Loaded legacy chat state for ${modelToLoad}.`);
+                console.log(`[OllamaBrah] loadModelChatState - Loaded legacy chat state for ${modelToLoad}.`);
             }
 
             if (modelSpecificData && typeof modelSpecificData === 'object') {
                 const normalized = normalizeModelChatState(modelSpecificData);
                 if (loadedFromLegacy || normalized.changed) {
-                    console.log(`[OllamaBro] loadModelChatState - Migrating chat state for ${modelToLoad} to safe storage key`);
+                    console.log(`[OllamaBrah] loadModelChatState - Migrating chat state for ${modelToLoad} to safe storage key`);
                     await chrome.storage.local.set({ [key]: normalized.data });
                 }
 
                 return normalized.data;
             } else if (modelSpecificData) {
-                console.warn(`[OllamaBro] loadModelChatState - Data for model ${modelToLoad} is not an object:`, modelSpecificData, '. Resetting to default structure.');
+                console.warn(`[OllamaBrah] loadModelChatState - Data for model ${modelToLoad} is not an object:`, modelSpecificData, '. Resetting to default structure.');
                 return { conversations: {}, activeConversationId: null, systemPrompt: '', contextLimitOverride: null, params: null };
             }
 
-            console.log(`[OllamaBro] loadModelChatState - No data found for ${modelToLoad}. Returning default structure.`);
+            console.log(`[OllamaBrah] loadModelChatState - No data found for ${modelToLoad}. Returning default structure.`);
             return { conversations: {}, activeConversationId: null, systemPrompt: '', contextLimitOverride: null, params: null };
         } catch (error) {
             console.error('Error loading chat state:', error);
@@ -3677,7 +3677,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const key = getModelStorageKey(modelToSave); // Key generation will also log
             await chrome.storage.local.set({ [key]: modelData });
-            console.log('[OllamaBro] saveModelChatState - Key used:', key, 'Save successful.');
+            console.log('[OllamaBrah] saveModelChatState - Key used:', key, 'Save successful.');
             console.log(`Chat state saved for ${modelToSave}`);
         } catch (error) {
             console.error('Error saving chat state:', error);
@@ -6801,7 +6801,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Save TTS settings
             await saveTTSSettings();
 
-            console.log('[OllamaBro] Settings saved for model:', currentModelName);
+            console.log('[OllamaBrah] Settings saved for model:', currentModelName);
         } finally {
             closeSettingsModal();
         }
@@ -6823,7 +6823,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         updatePersonaBadge();
         loadPersonaPresets().then(renderPersonaPresets);
 
-        console.log('[OllamaBro] System prompt cleared for model:', currentModelName);
+        console.log('[OllamaBrah] System prompt cleared for model:', currentModelName);
     }
 
     // --- Persona Preset Functions ---
@@ -6841,7 +6841,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             return result[personaPresetsKey] || [];
         } catch (error) {
-            console.error('[OllamaBro] Error loading persona presets:', error);
+            console.error('[OllamaBrah] Error loading persona presets:', error);
             return [...DEFAULT_PRESETS];
         }
     }
@@ -6851,7 +6851,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             await chrome.storage.local.set({ [personaPresetsKey]: presets });
         } catch (error) {
-            console.error('[OllamaBro] Error saving persona presets:', error);
+            console.error('[OllamaBrah] Error saving persona presets:', error);
         }
     }
 
@@ -7009,7 +7009,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         updatePersonaBadge();
         // Re-render to update Active/Apply button states
         loadPersonaPresets().then(renderPersonaPresets);
-        console.log('[OllamaBro] Applied persona preset:', preset.name);
+        console.log('[OllamaBrah] Applied persona preset:', preset.name);
     }
 
     function updatePersonaBadge() {
@@ -7049,7 +7049,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         await savePersonaPresets(presets);
         hideNewPresetForm();
         renderPersonaPresets(presets);
-        console.log('[OllamaBro] Saved new persona preset:', name);
+        console.log('[OllamaBrah] Saved new persona preset:', name);
     }
 
     function showNewPresetForm() {
@@ -7086,7 +7086,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             return result[SLASH_COMMANDS_KEY] || [];
         } catch (e) {
-            console.error('[OllamaBro] Error loading slash commands:', e);
+            console.error('[OllamaBrah] Error loading slash commands:', e);
             return [...DEFAULT_SLASH_COMMANDS];
         }
     }
@@ -7096,7 +7096,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             await chrome.storage.local.set({ [SLASH_COMMANDS_KEY]: cmds });
             slashCommands = cmds;
         } catch (e) {
-            console.error('[OllamaBro] Error saving slash commands:', e);
+            console.error('[OllamaBrah] Error saving slash commands:', e);
         }
     }
 
@@ -7740,7 +7740,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     role: 'system',
                     content: modelData.systemPrompt.trim()
                 });
-                console.log('[OllamaBro] System prompt prepended to API request');
+                console.log('[OllamaBrah] System prompt prepended to API request');
             }
 
             const requestBody = {
@@ -8444,7 +8444,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         currentModelBackend = 'ollama';
         currentLlamaCppPath = null;
         if (wasLlamaCpp) checkServerStatus();
-        console.log('[OllamaBro] switchModel - Switching from:', oldModelName, 'to:', newModelName);
+        console.log('[OllamaBrah] switchModel - Switching from:', oldModelName, 'to:', newModelName);
         console.log(`Switching model to: ${newModelName}`);
 
         // Save draft for current conversation before switching
@@ -8566,7 +8566,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 console.error('Failed to fetch Ollama models:', response.status);
             }
         } catch (e) {
-            console.warn('[OllamaBro] Could not fetch Ollama models:', e);
+            console.warn('[OllamaBrah] Could not fetch Ollama models:', e);
         }
 
         // Fetch llama.cpp models
@@ -8589,7 +8589,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 availableModels = availableModels.concat(cppEntries);
             }
         } catch (e) {
-            console.warn('[OllamaBro] Could not fetch llama.cpp models:', e);
+            console.warn('[OllamaBrah] Could not fetch llama.cpp models:', e);
         }
 
         return availableModels;
@@ -8626,9 +8626,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function loadDetectedContextLimits() {
         try {
             detectedContextLimitsCache = await window.electronAPI.db.getAllDetectedContextLimits() || {};
-            console.log('[OllamaBro] Loaded detected context limits cache:', detectedContextLimitsCache);
+            console.log('[OllamaBrah] Loaded detected context limits cache:', detectedContextLimitsCache);
         } catch (e) {
-            console.warn('[OllamaBro] Could not load detected context limits:', e);
+            console.warn('[OllamaBrah] Could not load detected context limits:', e);
             detectedContextLimitsCache = {};
         }
     }
@@ -8655,11 +8655,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
                 detectedContextLimitsCache[cacheKey] = limit;
                 if (backend === 'llamacpp') await window.electronAPI.db.saveDetectedContextLimit(cacheKey, limit);
-                console.log(`[OllamaBro] Detected context limit for ${model} (${backend}${modelPath ? ` @ ${modelPath}` : ''}): ${limit} (${data.source})`);
+                console.log(`[OllamaBrah] Detected context limit for ${model} (${backend}${modelPath ? ` @ ${modelPath}` : ''}): ${limit} (${data.source})`);
                 return limit;
             }
         } catch (e) {
-            console.warn(`[OllamaBro] Could not detect context limit for ${model}:`, e);
+            console.warn(`[OllamaBrah] Could not detect context limit for ${model}:`, e);
         }
         return null;
     }
@@ -8811,7 +8811,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (!startupBlocked) {
             currentModelName = urlModel;
-            console.log('[OllamaBro] init - Initializing chat for model from URL:', currentModelName);
+            console.log('[OllamaBrah] init - Initializing chat for model from URL:', currentModelName);
             await initializeActiveModelSession();
         }
 

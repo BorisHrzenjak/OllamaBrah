@@ -5,9 +5,10 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "qa": "node qa/run.js",
     "build": "electron-builder --win",
     "test": "node test/tools.test.js && node test/conversation-brief.test.js && node test/agent-runs.test.js && node test/agent-run-manager.test.js && node test/agent-run-resume.test.js && node test/agent-empty-response.test.js && node test/agent-reasoning-only-response.test.js && node test/agent-model-timeout.test.js && node test/agent-streaming-model-calls.test.js && node test/llamacpp-chat-timeout.test.js && node test/agent-diagnostics.test.js && node test/agent-capabilities.test.js && node test/proxy-version.test.js && node test/chat-reliability.test.js",
-    "test:electron": "electron test/electron-chat.test.js",
+    "test:electron": "node test/run-electron.js",
     "test:baseline": "node test/baseline/scoring.test.js && node test/baseline/run.js",
     "test:native": "node test/native-agent.test.js",
     "test:desktop": "node test/native-desktop.test.js",

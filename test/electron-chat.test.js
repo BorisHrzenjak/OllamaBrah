@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
-const os = require('node:os');
 const path = require('node:path');
 const { app } = require('electron');
 
@@ -31,7 +30,8 @@ const desktop = process.argv.includes('--desktop') && require('./desktop-electro
 const full = desktop && process.argv.includes('--full') && require('./full-access');
 const migration = process.argv.includes('--migration') && require('./migration.test');
 const restart = desktop && process.argv.includes('--restart');
-const home = migration ? migration.profile : desktop ? process.env.TEST_PC_PROFILE : fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-test-'));
+const home = migration ? migration.profile : desktop ? process.env.TEST_PC_PROFILE : process.env.TEST_CHAT_PROFILE;
+assert(home, 'Use the npm test launcher so the temporary profile is removed after Electron exits.');
 const filesMode = process.argv.includes('--files') || process.argv.includes('--review-files');
 const conversationMode = process.argv.includes('--conversation') || process.argv.includes('--review-conversation');
 const native = !!desktop || conversationMode || filesMode || process.argv.includes('--native') || process.argv.includes('--review-native');
@@ -154,13 +154,13 @@ const backend = http.createServer(async (req, res) => {
 async function exercise(win) {
     const wc = win.webContents;
     const js = code => wc.executeJavaScript(code);
+    if (review || migration?.review) {
+        win.show();
+        win.focus();
+        await until(() => win.isVisible(), 'visible review window');
+    }
     if (migration) {
         console.log('Checking migration', process.env.TEST_PHASE);
-        if (migration.review) {
-            win.show();
-            win.focus();
-            await until(() => win.isVisible(), 'visible migration review window');
-        }
         await js("window.alert = text => console.error('Uncaught dialog ' + text); void 0");
     }
     const el = id => 'document.getElementById(' + JSON.stringify(id) + ')';
@@ -186,11 +186,6 @@ async function exercise(win) {
     if (full) {
         if (restart) await until(async () => await ready() && await js('document.body.innerText.includes("Read ORBIT outside")'),
             'previous conversation rendered');
-        if (review) {
-            win.show();
-            win.focus();
-            await until(() => win.isVisible(), 'visible Full access review');
-        }
         await click('agentWorkflowButton');
         return full.exercise({ home, workspace, js, ready, review, restart, requests, until, conversation, el, proxy,
             setMode(value) { mode = value; } });
@@ -614,7 +609,6 @@ function fail(err) {
     app.exit(1);
 }
 if (!review && !migration?.review) setTimeout(() => fail(new Error('Electron test timeout')), 90000);
-if (baseline && !desktop) app.on('quit', () => fs.rmSync(samples, { recursive: true, force: true, maxRetries: 3 }));
 app.once('browser-window-created', (_, win) => {
     if (!review && !migration?.review) win.hide();
     const wc = win.webContents;
@@ -660,7 +654,8 @@ probe.listen(3456, '127.0.0.1', () => probe.close(() => backend.listen(0, '127.0
         ...(migration && JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'))),
         ollamaApiBaseUrl: url,
     }));
-    if (baseline || migration) require('dotenv').config = () => ({ parsed: {} });
+    // Synthetic Chat tests also run without the developer's keys or overrides.
+    require('dotenv').config = () => ({ parsed: {} });
     require(path.join(root, 'proxy/stt')).setWhisperStatus('disabled');
     require(path.join(root, 'main.js'));
 })));
