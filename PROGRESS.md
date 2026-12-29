@@ -5,22 +5,21 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Current position
 
-- **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
-- **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
-- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. M5.4b.2 QA-01 and QA-04 implemented — external verification pending. M5.4c [Windows package review](plan.md#m5-windows-package-review) blocked pending explicit build approval.
+- **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`), M4 desktop tools (`defd6a1`) and M5 verification and migration (tested revision `2b50e8c`).
+- **Last manual review** — [M5](plan.md#m5--verification-and-migration) approved with documented limitations. M5.4c.2c [F3 comparison](plan.md#m5-windows-package-review) complete for tested scope. Installed llama.cpp and PowerShell worker checks were skipped. Clean installation was deferred.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
-- No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
+- The one-time local v1.28.0 build approval is used. No further builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.28.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Collect the external tester's [focused QA-01 and QA-04 results](qa/PLAYBOOK.md#focused-follow-up-for-qa-01-and-qa-04) from the owner. The owner reserved QA execution for that agent. Do not run QA here.
+Wait for the owner’s next instruction on `feature/native-desktop-agent`. No further milestone, QA run, build, merge or publication is authorized.
 
 ## Independent QA handoff
 
-- [Independent report reviewed](plan.md#m5-independent-qa) — INCOMPLETE. The owner used DeepSeek via OpenRouter. The report inherited a Qwen tester label from [the assignment](qa/QWEN.md), now corrected for future runs. Local evidence is in `logs/qa/2026-12-29T08-39-00-652Z-4428/FINAL.md`.
-- External `npm run qa` recorded 18 PASS and two KNOWN legacy PDF misses before these fixes. Ollama reproduced the format limitations. B3/B4, hands-on and package checks remain incomplete.
-- [Launcher](test/run-electron.js) now removes only its own profile after Electron exits. [Proxy](proxy/server.js) and [renderer](renderer/chat.js) diagnostics use OllamaBrah. [QA runner](qa/run.js) requires cleanup and startup evidence. No QA run here by owner request.
+- [Original DeepSeek review](plan.md#m5-independent-qa) — INCOMPLETE. 18 PASS, two KNOWN legacy PDF misses. Ollama reproduced the format limitations. B3/B4 and broader hands-on coverage remain incomplete.
+- [Focused follow-up](qa/PLAYBOOK.md#focused-follow-up-for-qa-01-and-qa-04) — PASS in `logs/qa/2026-12-29T09-10-39-421Z-21932/FINAL.md`. DeepSeek verified OllamaBrah diagnostics and unchanged storage keys. Source Electron only.
+- `npm run qa -- source chat legacy-chat legacy-agent agent files-ui conversation` passed 6/6. `npm run test:electron -- --packaged=dist/qa-missing-archive` exited 1 as expected. `npm run qa -- source pc-ui full-access migration` passed 3/3. All new profiles were removed and 56 older profiles remained.
 
 ## M5 Full access
 
@@ -64,7 +63,7 @@ The user approved `npm run test:desktop-ui -- --review` with simulated Ollama an
 
 ## M5 regression checks before Full access
 
-Windows with Node 20.20.2 and Electron 28.3.3. Default Node was 24.15.0. No project install or build.
+Earlier source checks used Windows with Node 20.20.2 and Electron 28.3.3. Default Node was 24.15.0.
 Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offline node-win-x64@20.20.2`.
 
 | Executed at the root | Observation |
@@ -81,7 +80,6 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 | `npm run test:electron -- --conversation` | [M3 checks](test/electron-chat.test.js) passed with simulated Ollama `qwen3:qa` |
 | `npm run test:desktop` and `npm run test:desktop-ui` | Windows process and child cleanup, 1 s and 2 s clips, approvals, Stop and restart passed |
 | `npm run test:migration` | [M5 source comparison](plan.md#m5-migration-review) passed |
-
 
 ## Matched comparison
 
@@ -116,6 +114,7 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 - Inline Node checks using `test/baseline/fixtures.js` (`seed` and `snapshot`) confirmed all eight original files and the guard were unchanged. Only the final report was available on disk, containing `Project Orion|Owner Ada|Due 14 May\n`.
 - User skipped the manual llama.cpp check because no model was configured. Earlier automated llama.cpp comparisons used Ollama weight blobs directly.
 
-## Findings and gaps
-
-- M5.4c preparation only. `npm run test:electron -- --packaged` rejected v1.20.1 and `npm run test:electron -- --packaged=dist/m5-1.28.0` rejected the missing archive. Both exited 1 as expected. No v1.28.0 installer, archive pass or [manual package review](plan.md#m5-windows-package-review) yet.
+## Local Windows package
+- `npm run build -- --publish never --config.directories.output=dist/m5-1.28.0` exited 0 on `2b50e8c`. `Get-Item` confirmed the [installer and archive](plan.md#m5-windows-package-review). SQLite reported `EBUSY` but its bytes matched the cached Electron v119 x64 dependency.
+- F1 — DeepSeek ran `npm run qa -- archive dist/m5-1.28.0`. Chat, files and conversation passed 3/3 in development Electron 28.3.3 with simulated inference. Installer hash matched. No leftover QA processes. See `logs/qa/2026-12-29T18-24-59-095Z-32664/FINAL.md`.
+- F2/F3 — Owner used Ollama `qwen3.5:9b` on the existing installation. All exercised [walkthrough](qa/WINDOWS-F2.md) checks worked as expected, consistent with comparable source results. Skipped llama.cpp (no model) and PowerShell worker tests. Clean install deferred. No separate version, web or runtime details supplied.

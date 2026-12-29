@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1 through M4 approval and the M5 migration and Full access reviews. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
+The owner authorized local progress saves through M5 on `feature/native-desktop-agent`, including the M5 approval record. Keep the branch separate. The one-time [local Windows v1.28.0 test installer](#m5-windows-package-review) build is complete. Further builds, tags, pushes, GitHub changes and publication remain on hold under the [approval rules](AGENTS.md#git-github-and-build-approvals). Merging into `main` requires separate explicit approval after testing.
 
 ## Reuse and responsibilities
 
@@ -276,6 +276,8 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 ### M5 — Verification and migration
 
+**Status — approved with documented limitations.** The owner accepted M5 after the [installed-app review and comparison](#m5-windows-package-review). M0–M5 are complete for the approved scope. The three outstanding Windows checks below remain unverified.
+
 **Implementation prompt.** Compare against M0, resolve regressions and migrate only when the replacement is reliable. Preserve recovery and rollback options.
 
 **Work**
@@ -289,7 +291,10 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] M5.4b.1 Add the remembered [Full access](#full-access) preset and test its boundaries in source before packaging.
 - [x] Prepare [independent QA instructions](qa/QWEN.md), [procedures](qa/PLAYBOOK.md), a source runner and disposable checks for the owner's external coding agent.
 - [x] M5.4b.2 Address QA-01 and QA-04. Move single-session profile cleanup to the parent process and correct startup and renderer diagnostic branding.
-- [ ] M5.4c Once implementation is complete and the user [approves a build](#git-and-build-approval), build and test the Windows package.
+- [x] M5.4c.1 Build the [approved local Windows v1.28.0 test installer](#git-and-build-approval) with publishing disabled.
+- [x] M5.4c.2a Review DeepSeek’s F1 results for the [Windows archive](#m5-windows-package-review).
+- [x] M5.4c.2b Record the [owner’s F2 existing-installation review](qa/WINDOWS-F2.md). Clean installation deferred.
+- [x] M5.4c.2c Complete the [F3 comparison](#m5-windows-package-review) for the scenarios exercised.
 
 **Acceptance**
 
@@ -298,17 +303,25 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] The user confirmed [source Electron file work with real Ollama models](PROGRESS.md#real-model-check) on the default native Agent. Qwen used Standard tool calls and Cydonia used Structured JSON. Model preferences persisted after restart.
 - [x] The user confirmed the [guided Full access review](#m5-full-access-review) on `99c7742`, including persistence after restart. The test covered the initial warning, a file and command outside the workspace without further prompts, and denial after switching back to Ask before changes.
 - [x] Review the [external QA results](#m5-independent-qa). The report is incomplete. Keep owner confirmations, missing coverage and open findings separate.
-- [ ] External tester confirms QA-01 cleanup after success and failure, shared profile continuity and QA-04 diagnostic text using the [focused follow-up](qa/PLAYBOOK.md#focused-follow-up-for-qa-01-and-qa-04).
-- [ ] Manual Windows package review confirms a clean install, offline file work, both real backends, optional web access, missing optional runtimes, interruption and app shutdown. The user skipped manual llama.cpp testing because no model was configured. Automated comparisons remain separate evidence.
-- [ ] Reconcile the checklist and handoff with observed results. If a release is separately requested, verify the installer is attached to the GitHub release.
+- [x] DeepSeek verified QA-01 cleanup after success and failure, shared profile continuity and QA-04 diagnostic text in the [focused source follow-up](#m5-independent-qa) on `2b50e8c`.
+- [x] DeepSeek confirmed F1 Chat, files and conversation against the v1.28.0 archive on `2b50e8c`. All three suites exited 0.
+- [x] The owner reported that the existing Windows installation worked as intended during general use.
+- [x] Record the installed-app coverage and skipped cases in F2 and F3.
+- [ ] Skipped — installed llama.cpp review (no model configured).
+- [ ] Skipped — installed PowerShell worker Stop, shutdown, exit and restart without replay.
+- [ ] Deferred — first launch and defaults on a clean Windows installation.
+- [x] Reconcile the checklist and handoff with observed results.
+- [x] The owner approved M5 with the documented limitations. Any future release still requires the [Windows installer as a release asset](AGENTS.md).
 
 #### M5 independent QA
 
 - The owner identified DeepSeek through OpenRouter as the tester. The original assignment supplied the wrong tester label in the local report, `logs/qa/2026-12-29T08-39-00-652Z-4428/FINAL.md`. Preserve the report unchanged. Keep raw logs local.
 - On the v1.28.0 checkout at `6f489f6` with uncommitted QA changes, 18 source groups passed and two reproduced the known legacy PDF miss. Native simulations passed 19/19 per adapter. The tester reported no unintended changes or network flags in 110 simulated matrix cases or the real Ollama runs. No P0–P2 application regression was established in this scope.
 - B1/B2 covered all three installed local chat models. Gemma 4 12B passed 11/11 in each format. QA-02 reproduced Qwen 3.5 9B at 11/11 Standard and 10/11 JSON (organization). QA-03 reproduced Cydonia 24B at 11/11 JSON and 2/11 Standard (no tool calls). Keep the [per-model choices](#m5-rollout-results).
-- QA-01 and QA-04 are implemented — external verification pending. The [Node launcher](test/run-electron.js) owns each new standalone Electron test profile and retries cleanup after child exit. Desktop restart and migration keep their own parent launchers. Existing profiles are untouched. The [proxy](proxy/server.js) and [renderer](renderer/chat.js) use OllamaBrah in diagnostics. Conversation storage keys are unchanged.
-- B3/B4 lacked a running llama.cpp target. The external tester did not perform C1–C6, D1–D7, E1–E11 or F1–F3. Earlier owner reviews cover the C scenarios on their respective source revisions. They do not establish a fresh manual pass on this checkout or a Windows installation. The [playbook](qa/PLAYBOOK.md) retains the outstanding checks.
+- DeepSeek verified both fixes on `2b50e8c` in `logs/qa/2026-12-29T09-10-39-421Z-21932/FINAL.md`. The [focused follow-up](qa/PLAYBOOK.md#focused-follow-up-for-qa-01-and-qa-04) found no regressions in the source Electron checks. It did not exercise real models or the Windows package.
+- QA-01 verified. The [launcher](test/run-electron.js) removed each of six standalone profiles and the failed-launch profile. All 56 pre-existing profiles were preserved. Three shared-profile suites passed through restart, recovery and migration with cleanup after the last child exited.
+- QA-04 verified. DeepSeek confirmed OllamaBrah in [proxy](proxy/server.js) startup logs and [renderer](renderer/chat.js) diagnostics. Historical storage keys were unchanged from `6f489f6`.
+- B3/B4 lacked a running llama.cpp target. C1–C6, D1–D7, E1–E11 and F2–F3 remain outside the completed external runs. Earlier owner reviews cover the C scenarios on their respective source revisions. The [playbook](qa/PLAYBOOK.md) retains the outstanding checks.
 
 #### M5 Full access review
 
@@ -317,9 +330,11 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 #### M5 Windows package review
 
-- M5.4c is blocked pending [explicit local build approval](#git-and-build-approval). The existing default archive is v1.20.1. Preserve it by using a fresh output directory for v1.28.0. After approval, use `npm run build -- --publish never --config.directories.output=dist/m5-1.28.0`.
-- Confirm the installer `Ollama-Brah-Setup-1.28.0.exe` exists there. Run `npm run test:electron -- --packaged=dist/m5-1.28.0`, then repeat with `--files` and `--conversation`. The [Electron harness](test/electron-chat.test.js) checks the archive identity, version and Windows supervisor before loading the app.
-- Archive tests use development Electron with a simulated model. Record clean installation and real Windows behavior separately against the manual acceptance checklist. Keep the skipped llama.cpp desktop check visible.
+- M5.4c.1 completed locally from `2b50e8c` using `npm run build -- --publish never --config.directories.output=dist/m5-1.28.0`. The x64 NSIS installer `dist/m5-1.28.0/Ollama-Brah-Setup-1.28.0.exe` and `win-unpacked/resources/app.asar` in the same output directory are available. The default v1.20.1 output remains separate.
+- DeepSeek matched installer SHA-256 `B80E007C6521B3E47BFA640D8F8BE45E2F4E1B72F44C6D16551EE87BDC10EB6F`. The [Electron harness](test/electron-chat.test.js) accepted the archive identity, version and Windows supervisor.
+- F1 passed. DeepSeek V4.1 Flash 1214 (TEE) via OpenRouter ran `npm run qa -- archive dist/m5-1.28.0` with development Electron 28.3.3 and simulated inference. All three suites passed, temporary profiles were removed and no QA processes survived. The IPC refusals were expected negative checks. Local evidence is in `logs/qa/2026-12-29T18-24-59-095Z-32664/FINAL.md`.
+- F2 — The owner used Ollama with `qwen3.5:9b` on their existing Windows account. They skipped llama.cpp because no model was available and skipped the PowerShell section. All other [walkthrough](qa/WINDOWS-F2.md) checks reportedly worked as expected. The installed version, tool format, network state and optional provider and runtime details were not separately supplied. Clean installation remains deferred.
+- F3 — No discrepancy reported for overlapping Chat, restart, document reads, creation, edits, Undo, denial and interrupted approval checks. This agrees with source and F1 observations. The walkthrough did not repeat the [source model matrix](#m5-rollout-results) or establish a change to the Qwen JSON limitation. Prior source PowerShell checks and earlier llama.cpp comparisons remain separate from installed-app verification.
 
 #### M5 matched comparison
 
@@ -365,7 +380,7 @@ The [rollout measurements](test/baseline/rollout-results.csv) use the M0 task ID
 #### M5 migration review
 
 - [Source migration test](test/migration.test.js) seeded synthetic legacy data and ran a copy through native, legacy and native again with simulated inference. Settings, SQLite, conversation history, saved runs, Chat and new tasks survived. The original profile stayed byte-identical. An interrupted append ran only once, obsolete prompts stayed inactive and explicit legacy continuation dropped stale permissions.
-- The user confirmed that all three windows opened and all checks passed with the guided source test in `0efe0f1`. This confirms the manual source migration and rollback review. M5 as a whole remains in progress.
+- The user confirmed that all three windows opened and all checks passed with the guided source test in `0efe0f1`. This confirms the manual source migration and rollback review.
 - Only a live interaction may request approval. Ignore the old startup auto-resume switch. Preserve historical runs. The post-switch automated test exercises the actual default, saves a model setting through the UI and verifies that it survives rollback and restart without affecting Chat.
 - To repeat, close OllamaBrah and run `npm run test:migration -- --review`. Only setup runs hidden. Confirm that the native, rollback and return windows appear in sequence and follow the [guided check](README.md). Source testing does not verify an installer, live web access or real backend use in the packaged app.
 - Use the test-only **Next** and **Finish review** buttons. They invoke normal window close. The launcher switches to the previous Agent and back automatically. Preserve the approved write throughout. The test checks both files before each visible phase passes and compares the entire workspace and original profile after each close. Exercise file Undo separately in the M2 tests.
