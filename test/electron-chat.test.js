@@ -9,7 +9,24 @@ const os = require('node:os');
 const path = require('node:path');
 const { app } = require('electron');
 
-const root = path.resolve(__dirname, '..', process.argv.includes('--packaged') ? 'dist/win-unpacked/resources/app.asar' : '.');
+const project = path.resolve(__dirname, '..');
+const packaged = process.argv.find(arg => arg === '--packaged' || arg.startsWith('--packaged='));
+const output = packaged === '--packaged' ? 'dist' : packaged?.slice('--packaged='.length);
+const root = packaged ? path.resolve(project, output, 'win-unpacked/resources/app.asar') : project;
+if (packaged) {
+    // Check the archive before loading app code or creating a test profile.
+    const expected = require('../package.json');
+    try {
+        const actual = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+        assert(actual.name === expected.name && actual.version === expected.version,
+            'Expected ' + expected.name + ' ' + expected.version + ', found ' + actual.name + ' ' + actual.version);
+        assert(fs.statSync(path.join(root, 'proxy/agent/job.ps1')).isFile(), 'Missing Windows process supervisor');
+        console.log('Testing packaged archive', actual.version, root);
+    } catch (error) {
+        console.error('Cannot test packaged archive', root, error.message);
+        process.exit(1);
+    }
+}
 const desktop = process.argv.includes('--desktop') && require('./desktop-electron');
 const full = desktop && process.argv.includes('--full') && require('./full-access');
 const migration = process.argv.includes('--migration') && require('./migration.test');

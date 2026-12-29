@@ -188,7 +188,9 @@ npm run test:electron -- --files
 npm run test:electron -- --conversation
 ```
 
-Close OllamaBrah before the Electron suite so port 3456 is available. It uses a temporary profile and a simulated local model. To try the guided conversation check with real file buttons, run `npm run test:electron -- --review-conversation` and follow the terminal prompts. The sample folder is removed on exit. After building, run `npm run test:electron -- --packaged` to check the packaged app archive.
+Close OllamaBrah before the Electron suite so port 3456 is available. It uses a temporary profile and a simulated local model. To try the guided conversation check with real file buttons, run `npm run test:electron -- --review-conversation` and follow the terminal prompts. The sample folder is removed on exit.
+
+After building, run `npm run test:electron -- --packaged` to check the archive under `dist/win-unpacked`. For a custom build output directory, use `--packaged=dist/my-test` in place of `--packaged`. The test checks the app name, version and Windows process supervisor before loading the archive. A clean installation still needs a separate manual check.
 
 On Windows, `npm run test:desktop` runs real temporary processes. The optional clip check uses installed FFmpeg and ffprobe. For guided review, run `npm run test:desktop-ui -- --review`. Follow the terminal prompts for approval, denial and Stop. The test restarts its own Electron process mid-script. Choose Continue once, then check `once.txt` contains only `FIRST` and `SECOND` on separate lines and `denied.txt` is absent before closing the test window.
 

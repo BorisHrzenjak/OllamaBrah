@@ -7,21 +7,21 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 - **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
 - **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
-- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. User confirmed guided migration (`ff9b1b9`) and Ollama settings (`5a3b06e`). M5.4b.1 [Full access](plan.md#full-access) implemented — manual verification pending. M5.4c awaits explicit build approval.
+- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. User confirmed guided migration (`ff9b1b9`), Ollama settings (`5a3b06e`) and Full access (`99c7742`). M5.4c [Windows package review](plan.md#m5-windows-package-review) blocked pending explicit build approval.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
 - Version 1.28.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Collect the user's result for `npm run test:desktop-ui -- --full --review` using the [guided steps](plan.md#m5-full-access-review).
+Obtain explicit approval for a local Windows v1.28.0 test build with publishing disabled and a [separate output directory](plan.md#m5-windows-package-review).
 
 ## M5 Full access
 
 - The user requested remembered PC-wide files and commands. Only new desktop tasks can use the grant. [Main](main.js) checks the window and cancels elevated work on downgrade. [Continue](proxy/llm.js) drops the preset. The HTTP API, legacy YOLO and generic settings writes cannot enable it.
 - Windows Node 24.15.0 reruns passed `npm test`, `node test/native-files.test.js`, `npm run test:native`, `npm run test:desktop` and `npm run test:files` with and without `-- llamacpp`. Both simulated adapters checked new tasks and continuation. Real models have not exercised Full access.
-- Electron 28.3.3 passed `npm run test:desktop-ui -- --full` with simulated Ollama and real PowerShell. A restart timeout was a test sending before conversation restoration. Waiting for the earlier answer fixed it. [Review fixture](test/full-access.js) checks that the guide and dropdown are visible.
-- `npm run test:desktop-ui`, `npm run test:migration` and `npm run test:electron` (default, `-- --legacy`, `-- --files` and `-- --conversation`) passed. No installer or manual Full access result yet.
+- M5.4b.1 verified in source. The user confirmed `npm run test:desktop-ui -- --full --review` passed, explicitly including persistence after restart. The [review](test/full-access.js) used simulated Ollama and real PowerShell to check ORBIT outside the workspace and denial after switching back.
+- Electron 28.3.3 passed `npm run test:desktop-ui` (default and `-- --full`), `npm run test:migration` and `npm run test:electron` (default, `-- --legacy`, `-- --files` and `-- --conversation`).
 
 ## M5 migration
 
@@ -117,4 +117,4 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 
 ## Findings and gaps
 
-- M5.4c still requires a Windows package and manual checks for clean installation, offline file work, real backends, optional web, missing optional runtimes, interruption and shutdown. No release requested.
+- M5.4c preparation only. `npm run test:electron -- --packaged` rejected v1.20.1 and `npm run test:electron -- --packaged=dist/m5-1.28.0` rejected the missing archive. Both exited 1 as expected. No v1.28.0 installer, archive pass or [manual package review](plan.md#m5-windows-package-review) yet.

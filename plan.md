@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1 through M4 approval and the M5 source migration review. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
+The user explicitly authorized saving local progress on `feature/native-desktop-agent` at M0 and confirmed the same branch at M1 through M4 approval and the M5 migration and Full access reviews. Keep this branch separate through full testing. The [approval rules](AGENTS.md#git-github-and-build-approvals) still require explicit end-of-implementation approval for GitHub changes and builds. Merging into `main` requires explicit approval after testing.
 
 ## Reuse and responsibilities
 
@@ -294,7 +294,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] Shared task success meets or exceeds baseline on the [tested rollout configurations](#m5-rollout-results), with no unauthorized changes. Compare time, model calls and approval friction. Document outstanding limitations. Cydonia requires explicit Structured JSON on both backends.
 - [x] History, settings, Chat and new tasks survive upgrade and restart. Rollback has been exercised without losing conversations or replaying operations. Evidence covers source Electron with simulated inference only.
 - [x] The user confirmed [source Electron file work with real Ollama models](PROGRESS.md#real-model-check) on the default native Agent. Qwen used Standard tool calls and Cydonia used Structured JSON. Model preferences persisted after restart.
-- [ ] Manual Full access review confirms warning, persistence, files and commands beyond the selected folder without prompts, and return to normal approvals.
+- [x] The user confirmed the [guided Full access review](#m5-full-access-review) on `99c7742`, including persistence after restart. The test covered the initial warning, a file and command outside the workspace without further prompts, and denial after switching back to Ask before changes.
 - [ ] Manual Windows package review confirms a clean install, offline file work, both real backends, optional web access, missing optional runtimes, interruption and app shutdown. The user skipped manual llama.cpp testing because no model was configured. Automated comparisons remain separate evidence.
 - [ ] Reconcile the checklist and handoff with observed results. If a release is separately requested, verify the installer is attached to the GitHub release.
 
@@ -302,6 +302,12 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 - [Automated checks](PROGRESS.md#m5-full-access) cover cancellation of the initial warning, a rejected settings write and API grant, writes outside selected folders, disabled tools, protected paths, Undo, installation approval and ordinary permissions on Continue. The [Electron test](test/full-access.js) uses simulated Ollama and real Windows PowerShell. Downgrading stopped a worker and child and removed the script.
 - For manual review close OllamaBrah and run `npm run test:desktop-ui -- --full --review`. The test uses a disposable profile. Choose **Full access** and confirm **Enable Full access**. Expect a write outside the workspace and PowerShell reading `ORBIT` without another prompt. The app restarts automatically. Verify **Full access** is still selected, change it to **Ask before changes** and click **Deny** for `denied.txt`. Close the window with **X** after PASS.
+
+#### M5 Windows package review
+
+- M5.4c is blocked pending [explicit local build approval](#git-and-build-approval). The existing default archive is v1.20.1. Preserve it by using a fresh output directory for v1.28.0. After approval, use `npm run build -- --publish never --config.directories.output=dist/m5-1.28.0`.
+- Confirm the installer `Ollama-Brah-Setup-1.28.0.exe` exists there. Run `npm run test:electron -- --packaged=dist/m5-1.28.0`, then repeat with `--files` and `--conversation`. The [Electron harness](test/electron-chat.test.js) checks the archive identity, version and Windows supervisor before loading the app.
+- Archive tests use development Electron with a simulated model. Record clean installation and real Windows behavior separately against the manual acceptance checklist. Keep the skipped llama.cpp desktop check visible.
 
 #### M5 matched comparison
 
