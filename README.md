@@ -2,7 +2,7 @@
 
 ![OllamaBrah](assets/banner.png)
 
-A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](https://github.com/ggerganov/llama.cpp) models. Built with Electron.
+A Windows desktop assistant for local [Ollama](https://ollama.com) and [llama.cpp](https://github.com/ggerganov/llama.cpp) models. Use Chat for conversation or switch to Agent to work with files, research sources and run approved tasks on your PC.
 
 > Ported from the [OllamaBro browser extension](https://github.com/BorisHrzenjak/OllamaBro) — all the same features, now as a standalone desktop app.
 
@@ -10,7 +10,15 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 
 ## What's New - v1.28.0
 
-- **Full access** lets new Agent tasks work across your PC and run commands without repeated prompts. Choose it in the permissions dropdown beside the folder controls. Once confirmed, it stays on across restarts. **Ask before changes** remains the default.
+**The new native Agent is now the default for new tasks.** Select a folder and try asking it to read invoices, flag missing totals and prepare a CSV for your review. Local file work needs no separate agent service or search key.
+
+- **Files and documents.** Search folders, read PDFs and images with offline English OCR data, preview a batch of edits and undo supported changes. Undo preserves later edits when it detects a conflict.
+- **Research.** Choose Web or Deep, review outgoing requests and follow the sources from the conversation.
+- **Windows tools.** Enable PC inspection, clipboard access or command requests as needed. Review a proposed script and its working folder before running it.
+- **Recovery.** Reopen a task from Agent Runs, inspect saved outputs and choose when to continue after an interruption. Existing conversations and older Agent tasks remain available.
+- **Model compatibility.** Choose Standard tool calls or Structured JSON per Ollama model or llama.cpp model file.
+
+**Ask before changes** is the default. Optional **Full access** persists across restarts and allows PC-wide file changes and commands without repeated prompts. See the [v1.28.0 release notes](releases/v1.28.0.md) for permissions and known limitations.
 
 ---
 
@@ -59,7 +67,7 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 - Context meter showing token breakdown (system prompt / search / conversation)
 
 ### Input Modes
-- **Top-bar `Chat` / `Agent` workflow switcher** — quickly move between normal conversation and the coding/automation workflow
+- **Chat / Agent** — switch between conversation and desktop tasks in the same window
 - **Web search** — augment responses with live Tavily search results
 - **Deep research** — multi-step Exa research pipeline before answering
 - **Native Agent** — list, read, search, write and edit files, organize folders in batches, read documents offline and research sources with approval. The loop preserves tool results and pauses for continuation after 20 model calls including retries.
@@ -112,12 +120,14 @@ A desktop chat client for local [Ollama](https://ollama.com) and [llama.cpp](htt
 **Download the installer**
 - Grab the latest Windows installer from [GitHub Releases](https://github.com/BorisHrzenjak/OllamaBrah/releases)
 
-**Prerequisites**
-- [Node.js](https://nodejs.org) 20.x (tested with 20.20.2, matching the release workflow major version)
-- [Ollama](https://ollama.com) installed and running
-- Python 3 *(optional — voice input only)*
+**Choose a backend**
+- Start [Ollama](https://ollama.com) with a local model, or configure `llama-server` and a GGUF model for llama.cpp.
+- Python 3 is optional for Whisper voice input and Python scripts. The Windows installer does not require a separate Node.js installation.
 
 **Run from source**
+
+Use [Node.js](https://nodejs.org) 20.x to match the release workflow. The source checks include Node.js 20.20.2.
+
 ```bash
 git clone https://github.com/BorisHrzenjak/OllamaBrah.git
 cd OllamaBrah
@@ -130,7 +140,7 @@ npm start
 
 **Use Agent with a local model**
 
-Start OllamaBrah normally with `npm start`. Select a model, switch to **Agent** and choose a disposable workspace inside your allowed folders. File tools require a selected folder unless you enable Full access. Start with a simple read of a file whose contents you know. Check the activity and answer.
+Open OllamaBrah, select a model and switch to **Agent → Select Folder**. Choose a folder with sample files and leave **Ask before changes** selected. Try “Read notes.md and summarize the deadlines. Do not change any files.” Expand the activity to see what the model read. File tools require a selected folder unless you enable Full access.
 
 New models use **Standard tool calls**. If the model only describes a tool or shows an example, open **Settings → Agent Mode → Tool requests** and select **Structured JSON**. Start a new task. This preference saves automatically for the selected backend and model. A different GGUF path has its own setting. Returning to Standard tool calls clears the preference. There is no automatic model switch or execution of examples.
 
@@ -214,21 +224,25 @@ npm run build
 ```
 Produces a Windows installer in `/dist`.
 
-**Publish a release**
+**Publish a release (maintainers)**
+
+After approval, use the reviewed release commit on `main`. The [release workflow](.github/workflows/release.yml) uses the annotated tag message as the release notes. Pushing the tag triggers a Windows build and publication.
+
 ```bash
-git tag -a v1.28.0 -m "Your version notes here"
+git tag -a v1.28.0 -F releases/v1.28.0.md
 git push origin v1.28.0
 ```
-The GitHub Actions release workflow builds the installer and uploads it to the matching GitHub Release automatically.
+
+Verify that the GitHub release includes `Ollama-Brah-Setup-1.28.0.exe`, its blockmap and `latest.yml`.
 
 ---
 
 ## Notes
 
-- Ollama must be running before launching the app (`ollama serve`)
+- For the Ollama backend, start the service with `ollama serve` if it is not already running.
 - If Ollama is running on a custom address, set the Ollama server URL in `Settings > Ollama` or set `OLLAMA_API_BASE_URL` in `.env`
-- Pull at least one model first: `ollama pull <model-name>`
+- To download an Ollama model, run `ollama pull <model-name>`.
 - The internal proxy runs on `localhost:3456` — make sure that port is free
 - Memory feature requires the `nomic-embed-text` model: `ollama pull nomic-embed-text`
 - Voice input requires: `pip install faster-whisper`
-- First OCR use may take longer while English OCR assets are cached locally
+- Chat attachments can cache English OCR data on first use. Native Agent uses only local OCR data and reports when it is missing.

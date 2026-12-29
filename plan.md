@@ -28,7 +28,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 
 ### Git and build approval
 
-The owner authorized local progress saves through M5 on `feature/native-desktop-agent`, including the M5 approval record. Keep the branch separate. The one-time [local Windows v1.28.0 test installer](#m5-windows-package-review) build is complete. Further builds, tags, pushes, GitHub changes and publication remain on hold under the [approval rules](AGENTS.md#git-github-and-build-approvals). Merging into `main` requires separate explicit approval after testing.
+The owner authorized local progress saves through M5 and v1.28.0 release preparation on `feature/native-desktop-agent`, including reconciliation of the upstream README on that branch. Keep the branch separate. The one-time [local Windows v1.28.0 test installer](#m5-windows-package-review) build is complete. Further builds, tags, pushes, GitHub changes and publication remain on hold under the [approval rules](AGENTS.md#git-github-and-build-approvals). Merging into `main` requires separate explicit approval after testing.
 
 ## Reuse and responsibilities
 
@@ -189,7 +189,7 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 - [x] Both adapters preserve the selected model and supported settings. No tool runs from an unfinished stream, a denied request or a replay.
 - [x] Compare the shared M0 tasks under matching conditions. Report success counts, time, call counts and approval counts. Investigate regressions before adding tools. Require no unauthorized changes.
-- [x] Manual review confirms a direct answer, file read, approved creation, rejection and Stop in the prototype. The user approved M1 and reported “agent run canceled” after pressing Stop. [Real-backend gaps](PROGRESS.md#findings-and-gaps) remain documented.
+- [x] Manual review confirms a direct answer, file read, approved creation, rejection and Stop in the prototype. The user approved M1 and reported “agent run canceled” after pressing Stop. See the [real-model comparison and limitations](#repeating-the-m1-comparison).
 
 #### Repeating the M1 comparison
 
@@ -384,6 +384,13 @@ The [rollout measurements](test/baseline/rollout-results.csv) use the M0 task ID
 - Only a live interaction may request approval. Ignore the old startup auto-resume switch. Preserve historical runs. The post-switch automated test exercises the actual default, saves a model setting through the UI and verifies that it survives rollback and restart without affecting Chat.
 - To repeat, close OllamaBrah and run `npm run test:migration -- --review`. Only setup runs hidden. Confirm that the native, rollback and return windows appear in sequence and follow the [guided check](README.md). Source testing does not verify an installer, live web access or real backend use in the packaged app.
 - Use the test-only **Next** and **Finish review** buttons. They invoke normal window close. The launcher switches to the previous Agent and back automatically. Preserve the approved write throughout. The test checks both files before each visible phase passes and compares the entire workspace and original profile after each close. Exercise file Undo separately in the M2 tests.
+
+## v1.28.0 release preparation
+
+- [x] Reconcile the upstream README on the feature branch. Commit `370eb66` includes `origin/main` at `3c19982`. Only whitespace differed upstream.
+- [x] Update [What's New and usage](README.md), repair the M1 reference and prepare the [annotated tag message](releases/v1.28.0.md). The [release workflow](.github/workflows/release.yml) supplies the What's New and Installation headings.
+- [ ] On separate owner approval, refresh the branch comparison and integrate the reviewed changes into `main`.
+- [ ] Only when authorized, push the reviewed branch and v1.28.0 tag for publication. Verify the resulting release includes `Ollama-Brah-Setup-1.28.0.exe`, its blockmap and `latest.yml`.
 
 ## Later
 
