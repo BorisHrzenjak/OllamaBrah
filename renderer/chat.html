@@ -6822,6 +6822,12 @@ body {
                     <div id="agentSectionBody" class="settings-section-body">
                         <div id="nativeSettings" hidden>
                             <p class="modal-description">Manage folders, Web and PC tools in Agent. Web tools ask before sending. Approved commands can use the network independently of Web.</p>
+                            <label class="llamacpp-field-label" for="agentToolFormat">Tool requests for <span id="agentFormatModel"></span></label>
+                            <select class="settings-select" id="agentToolFormat" disabled>
+                                <option value="tools">Standard tool calls</option>
+                                <option value="json">Structured JSON</option>
+                            </select>
+                            <p id="agentFormatHelp" class="modal-description" role="status"></p>
                             <label><input type="checkbox" id="nativeDiagnostics"> Show model timings in activity details</label>
                         </div>
                         <div id="legacyAgentSettings">

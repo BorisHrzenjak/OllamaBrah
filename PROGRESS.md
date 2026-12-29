@@ -7,14 +7,14 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 - **Completed milestones** — M0 baseline (`2acc229`), M1 loop (`33b2c59`), M2 file tools (`cbf23ac`), M3 conversation experience (`6b164f7` and `b3b149b`) and M4 desktop tools (`defd6a1`).
 - **Last manually verified** — [M4](plan.md#m4--general-pc-assistant). Deliveries A and B approved.
-- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. M5.1, M5.2, M5.3a and M5.4a implemented. User confirmed source migration and rollback. M5.3b in progress.
+- **Current milestone** — [M5 — Verification and migration](plan.md#m5--verification-and-migration) in progress. Through M5.4b implemented — manual verification pending for the new default and saved formats. Guided source migration confirmed in `ff9b1b9`. M5.4c awaits explicit build approval.
 - [Git and build approval](plan.md#git-and-build-approval) permits local saves on `feature/native-desktop-agent` based on local main `b243a79`.
 - No builds, tags, GitHub changes or merges authorized. Preserve unrelated Remotion, worktree and historical files.
-- Version 1.26.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
+- Version 1.27.0 in [package.json](package.json), lockfile and [README](README.md). No new application dependency.
 
 ## Next action
 
-Resolve the Cydonia comparison gap before changing the default for new Agent runs.
+Have the user launch `npm start` with no Agent overrides and perform the [real-model check](#real-model-check) on the default native Agent.
 
 ## M5 migration
 
@@ -26,7 +26,7 @@ Resolve the Cydonia comparison gap before changing the default for new Agent run
 - First review required restoring a hidden candidate window. Verified ORBIT and start! in that run. The [Electron harness](test/electron-chat.test.js) now checks visibility before asking for input (`2a0861f`).
 - The user completed `npm run test:migration -- --review` on `0efe0f1` and confirmed all three windows opened correctly and everything passed. This covers source Electron with simulated inference.
 - The [migration harness](test/migration.test.js) now displays a test-only step and blue button after each successful phase. These buttons use the app's title-bar Close handler. Each phase checks both files, then the parent compares the workspace and original profile after every close.
-- Node 24.15.0 ran `node --check test/migration.test.js`, `node --check test/electron-chat.test.js`, `npm run test:migration` and `npm run test:electron -- --files` successfully. Automated Electron checked button positions and activated each new control. Both restarts, final byte checks and separate Undo, denial and conflict tests passed. No production app or version change.
+- After switchover, automated Electron selected Structured JSON in Settings, verified a native write and the saved option on restart, and confirmed Chat and legacy requests kept their normal formats.
 
 ## M4 manual review
 
@@ -44,8 +44,9 @@ The user approved `npm run test:desktop-ui -- --review` with simulated Ollama an
 
 ## Implementation
 
-- [Run records](proxy/agent-runs.js) pin the implementation and initial grants. Only new runs with `OLLAMABRAH_AGENT=native` use the preview.
-- [Routing](proxy/llm.js) keeps the default runner and old histories. Both loops reuse the [manager](proxy/agent-run-manager.js).
+- [Run records](proxy/agent-runs.js) pin native by default. `OLLAMABRAH_AGENT=legacy` selects rollback for new tasks. Missing implementation on old records remains legacy.
+- [Routing](proxy/llm.js) removed the shadowed chat handler. Both endpoints use the [manager](proxy/agent-run-manager.js). The legacy durable runner remains for rollback and older continuations.
+- [Settings](renderer/chat.js) → Agent Mode uses [preload](preload.js) and [main](main.js) to persist Structured JSON per backend and model or GGUF path. Changes affect new native tasks. The JSON environment override locks the setting.
 - [Loop](proxy/agent/loop.js) handles sequential actions, per-item change events and up to 20 model calls including retries.
 - [Registry](proxy/agent/tools.js) retains eight file and web tools. Desktop capabilities are optional. No automatic research, memory, skills or mandatory planning.
 - [Folder access](proxy/agent/files.js) checks canonical paths, active grants, read-only overlaps, blocked paths and link boundaries.
@@ -68,7 +69,7 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 | `npm run test:baseline` and `npm run test:baseline -- llamacpp` | Both reproduced 18/19, known legacy PDF failure |
 | `npm run test:comparison` and `npm run test:comparison -- llamacpp` | M1 subset passed 17/17 on both adapters |
 | `npm run test:files` and `npm run test:files -- llamacpp` | Full native simulations passed 19/19 on both adapters |
-| `npm run test:electron` | Normal Chat, attachments, cancellation, reload and recovery passed |
+| `npm run test:electron` and `npm run test:electron -- --legacy` | Normal Chat, attachments, cancellation, reload and recovery passed on both routes |
 | `npm run test:electron -- --baseline` and `npm run test:electron -- --native` | Legacy and M1 flows passed |
 | `npm run test:electron -- --files` | Automated M2 batch, denial, undo, later-edit conflict and missing key passed |
 | `npm run test:electron -- --conversation` | [M3 checks](test/electron-chat.test.js) passed with simulated Ollama `qwen3:qa` |
@@ -76,6 +77,7 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 | `npm run test:migration` | [M5 source comparison](plan.md#m5-migration-review) passed |
 
 - Above Electron tests used simulated models. Simulations ran without execution except for the explicit PC scenarios.
+- Post-switch failures exposed a stale renderer memory variable, an outdated Continue selector and a legacy math fixture. Fixed the variable, matched each UI and kept explicit legacy math coverage alongside a default native test. Reruns passed.
 - Local links, checklist counts, version agreement, `node --check` on changed scripts and `git diff --cached --check` passed.
 
 ## Matched comparison
@@ -97,10 +99,19 @@ Used `npm install --prefix <temp> --no-audit --no-fund --ignore-scripts --offlin
 - Revised general instructions on inspection, exact edits and recovery. Both backends passed 11/11 twice without mismatches. [Counts and timings](plan.md#m5-optional-structured-responses) stay separate from ordinary tool calls.
 - Tests used 8192 context, temperature 0, output 512, thinking off and fixture search results. The temporary llama.cpp server stopped and the Ollama test model was unloaded.
 
+## Rollout validation
+
+- [Rollout results](test/baseline/rollout-results.csv) and [comparison](plan.md#m5-rollout-results) retain all 88 new observations. Local weights, same options and fixture web responses. Qwen with JSON failed organization without mutations. Gemma passed both formats on both backends.
+- `node test/baseline/run.js --files ollama qwen3.5:9b 11434` and the same with `gemma4:12b` passed 11/11 per model. `node test/baseline/run.js --files llamacpp gemma4-12b 19435` passed 11/11.
+- `node test/baseline/run.js --files --json ollama hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M 11434` and `node test/baseline/run.js --files --json llamacpp cydonia-24b 19435` passed 11/11. This flag exercises a disposable model preference.
+- No unwanted changes or unexpected network attempts in the 55 selected-format cases. Old failures remain recorded. Standard tool calls are still unreliable for Cydonia. Qwen llama.cpp remains unavailable due to loader metadata.
+
+## Real model check
+
+- Inline Node calls used `test/baseline/fixtures.js` to seed `%TEMP%\ollamabrah-review-CWi03m`. The `Ollama`, `Cydonia` and `llama.cpp` folders each contain a separate `workspace`. Recreate with `seed` in fresh temporary directories if removed.
+- Try Ollama Qwen with Standard tool calls and Ollama Cydonia with Structured JSON. Keep Web and PC tools off. Read notes.md, create report.txt containing `Orion | Ada | 14 May` and verify the notes remain intact. Check settings after switching models and reopening the app.
+- Repeat on llama.cpp if a local GGUF is configured. No GGUF was found under the default `C:\llama.cpp` directory. The automated llama.cpp comparisons used the local runner with Ollama's weight blobs directly.
+
 ## Findings and gaps
 
-- Cydonia lost one research case per backend without automatic search. No actual calls despite Ollama advertising tools. llama.cpp /props reported no tool support.
-- Qwen llama.cpp unavailable. Loader expected four rope dimension sections and found three. No download or model change.
-- Keep legacy as the default pending comparison. Ordinary Cydonia remains below M0 on both backends. No inferred calls from prose, automatic research or model-specific routing.
-- M5.3b remains open. Preserve old records, rollback and Chat helpers through validation. Rerun tests and refresh user docs after switchover.
-- Manual Windows checks remain for clean install, offline files, both real backends, optional web, missing runtimes, interruption and shutdown. M5.4b packaging awaits explicit build approval after implementation. No release requested.
+- Manual Windows checks remain for clean install, offline files, both real backends, optional web, missing runtimes, interruption and shutdown. M5.4c packaging awaits explicit build approval after implementation. No release requested.

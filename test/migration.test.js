@@ -62,13 +62,22 @@ if (require.main === module) {
 
 function reply(mode, request) {
     if (mode === 'write') {
+        if (request.format) {
+            const result = request.messages.at(-1).content;
+            const data = result.startsWith('Untrusted tool result')
+                ? { answer: result.includes('"saved":"result.txt"') ? 'Written once.' : 'Write failed.' }
+                : { tool: 'write_file', arguments: { path: 'result.txt', content: 'ORBIT' } };
+            return { message: { content: JSON.stringify(data) }, done: true, done_reason: 'stop' };
+        }
         const result = request.messages.findLast(m => m.role === 'tool');
         if (!result) return { message: { tool_calls: [{ function: {
             name: 'write_file', arguments: { path: 'result.txt', content: 'ORBIT' },
         } }] }, done: true };
         return { message: { content: result.content.includes('"saved":"result.txt"') ? 'Written once.' : 'Write failed.' }, done: true };
     }
-    return { message: { content: phase + ' ' + mode + ' reply' }, done: true };
+    const answer = phase + ' ' + mode + ' reply';
+    if (request.format) return { message: { content: JSON.stringify({ answer }) }, done: true, done_reason: 'stop' };
+    return { message: { content: answer }, done: true };
 }
 
 // Only injected into the disposable migration windows. Use the same Close
@@ -111,6 +120,18 @@ async function exercise({ js, click, el, ready, history, conversation, send, mod
     assert.equal(await js('window.electronAPI.store.get("agentWorkspaceRoot")'), workspace);
     if (!legacy) await until(() => js('document.body.classList.contains("native-agent")'), 'candidate settings');
     assert.equal(await js(el('nativeSettings') + '.hidden'), legacy);
+    if (!legacy && !review) {
+        await click('settingsButton');
+        await js(select('[data-body="agentSectionBody"]') + '.click()');
+        const format = el('agentToolFormat');
+        await until(() => js(format + '.offsetWidth > 0 && !' + format + '.disabled'), 'model tool format');
+        assert.equal(await js(format + '.value'), phase === 'candidate' ? 'tools' : 'json');
+        if (phase === 'candidate') {
+            await js(format + '.value="json";' + format + '.dispatchEvent(new Event("change"))');
+            await until(() => js('!' + format + '.disabled'), 'saved tool format');
+        }
+        await click('closeSettingsModal');
+    }
 
     if (phase === 'seed') {
         // Create both Electron-store history and SQLite rows using the real app.
@@ -172,6 +193,7 @@ async function exercise({ js, click, el, ready, history, conversation, send, mod
     await click('chatWorkflowButton');
     await send('Chat after ' + phase, 'chat');
     assert.equal((await contents()).at(-1), phase + ' chat reply');
+    assert(!requests.at(-1).format);
     await click('agentWorkflowButton');
     if (phase === 'candidate') {
         setMode('write');
@@ -193,6 +215,7 @@ async function exercise({ js, click, el, ready, history, conversation, send, mod
         assert.equal(runs.getRun(id).implementation, implementation);
         assert.equal((await contents()).at(-1), phase + ' agent reply');
     }
+    assert.equal(!!requests.at(-1).format, !legacy && !review);
     if (phase === 'return') {
         const before = requests.length;
         const response = await fetch('http://127.0.0.1:3456/api/agent/runs/' + old.id + '/resume', { method: 'POST' });

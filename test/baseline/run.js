@@ -15,10 +15,13 @@ const args = process.argv.slice(2);
 const filesMode = args[0] === '--files';
 const native = filesMode || args[0] === '--native';
 if (native) args.shift();
-if (args[0] !== '--replay') process.env.OLLAMABRAH_AGENT = native ? 'native' : 'legacy';
+if (native) delete process.env.OLLAMABRAH_AGENT;
+else if (args[0] !== '--replay') process.env.OLLAMABRAH_AGENT = 'legacy';
+const json = filesMode && args[0] === '--json';
+if (json) args.shift();
 const [backend = 'ollama', model = 'qwen3:fixture', portText] = args;
 const port = Number(portText || 0);
-if (!port) process.env.OLLAMABRAH_AGENT_FORMAT = '';
+if (!port || json) process.env.OLLAMABRAH_AGENT_FORMAT = '';
 const ctx = 8192;
 
 function isolate(profile) {
@@ -127,6 +130,8 @@ async function evaluate(test, profile, server) {
         modelTimeouts: { firstTokenMs: id === 'timeout' ? 250 : 60000, inactivityMs: 30000 },
     });
     test.runId = run.id;
+    assert.equal(run.implementation, native ? 'native' : 'legacy');
+    if (native) assert.equal(run.requestBody.structuredTools, json || process.env.OLLAMABRAH_AGENT_FORMAT === 'json');
     let checkpoint;
     while (manager.isRunActive(run.id)) {
         await delay(5);
@@ -165,6 +170,12 @@ async function evaluate(test, profile, server) {
 
 async function main() {
     assert(['ollama', 'llamacpp'].includes(backend));
+    if (json) {
+        assert(port, '--json requires a local model and port');
+        const format = require('../../proxy/agent/structured');
+        format.bindStore(new Map());
+        format.preference({ backend, model }, true);
+    }
     assert(args.length <= 1 || (args.length === 3 && Number.isInteger(port) && port > 0 && port <= 65535),
         'Use [ollama|llamacpp] for simulation or specify backend, local model and port');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ollamabrah-m0-'));

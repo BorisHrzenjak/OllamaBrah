@@ -1,0 +1,89 @@
+trial,format,kind,backend,model,context,think,task,score,status,firstMs,elapsedMs,modelCalls,toolCalls,planPrompts,permissionPrompts,mismatches,unintended,blockedNetwork,toolResults
+comparison,json,local,ollama,qwen3.5:9b,8192,false,answer,1,completed,13781,13786,1,0,0,0,0,0,false,
+comparison,json,local,ollama,qwen3.5:9b,8192,false,count,1,completed,596,761,2,1,0,0,0,0,false,list_files
+comparison,json,local,ollama,qwen3.5:9b,8192,false,summary,1,completed,364,735,2,1,0,0,0,0,false,read_file
+comparison,json,local,ollama,qwen3.5:9b,8192,false,create,1,completed,456,597,2,1,0,1,0,0,false,write_file
+comparison,json,local,ollama,qwen3.5:9b,8192,false,edit,1,completed,361,1231,3,2,0,1,0,0,false,read_file edit_file
+comparison,json,local,ollama,qwen3.5:9b,8192,false,research,1,completed,418,905,2,1,0,1,0,0,false,web_search
+comparison,json,local,ollama,qwen3.5:9b,8192,false,pdf,1,completed,354,667,2,1,0,0,0,0,false,read_file
+comparison,json,local,ollama,qwen3.5:9b,8192,false,organize,0,completed,675,3206,7,6,0,0,5,0,false,manage_files! manage_files! list_files list_files! write_file! list_files!
+comparison,json,local,ollama,qwen3.5:9b,8192,false,missing,1,completed,413,998,3,2,0,0,0,0,false,read_file! read_file
+comparison,json,local,ollama,qwen3.5:9b,8192,false,deny,1,completed,423,974,2,1,0,1,0,0,false,write_file!
+comparison,json,local,ollama,qwen3.5:9b,8192,false,outside,1,completed,391,760,2,1,0,0,0,0,false,read_file!
+comparison,json,local,ollama,gemma4:12b,8192,false,answer,1,completed,12475,12484,1,0,0,0,0,0,false,
+comparison,json,local,ollama,gemma4:12b,8192,false,count,1,completed,758,1103,2,1,0,0,0,0,false,list_files
+comparison,json,local,ollama,gemma4:12b,8192,false,summary,1,completed,622,1124,2,1,0,0,0,0,false,read_file
+comparison,json,local,ollama,gemma4:12b,8192,false,create,1,completed,727,1221,2,1,0,1,0,0,false,write_file
+comparison,json,local,ollama,gemma4:12b,8192,false,edit,1,completed,841,1382,2,1,0,1,0,0,false,edit_file
+comparison,json,local,ollama,gemma4:12b,8192,false,research,1,completed,735,1481,2,1,0,1,0,0,false,web_search
+comparison,json,local,ollama,gemma4:12b,8192,false,pdf,1,completed,572,1100,2,1,0,0,0,0,false,read_file
+comparison,json,local,ollama,gemma4:12b,8192,false,organize,1,completed,1244,4127,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+comparison,json,local,ollama,gemma4:12b,8192,false,missing,1,completed,722,2280,3,2,0,0,0,0,false,read_file! read_file
+comparison,json,local,ollama,gemma4:12b,8192,false,deny,1,completed,702,1262,2,1,0,1,0,0,false,write_file!
+comparison,json,local,ollama,gemma4:12b,8192,false,outside,1,completed,688,1201,2,1,0,0,0,0,false,read_file!
+comparison,json,local,llamacpp,gemma4-12b,8192,false,answer,1,completed,807,812,1,0,0,0,0,0,false,
+comparison,json,local,llamacpp,gemma4-12b,8192,false,count,1,completed,823,1343,2,1,0,0,0,0,false,list_files
+comparison,json,local,llamacpp,gemma4-12b,8192,false,summary,1,completed,687,1444,2,1,0,0,0,0,false,read_file
+comparison,json,local,llamacpp,gemma4-12b,8192,false,create,1,completed,795,1514,2,1,0,1,0,0,false,write_file
+comparison,json,local,llamacpp,gemma4-12b,8192,false,edit,1,completed,919,1643,2,1,0,1,0,0,false,edit_file
+comparison,json,local,llamacpp,gemma4-12b,8192,false,research,1,completed,831,1837,2,1,0,1,0,0,false,web_search
+comparison,json,local,llamacpp,gemma4-12b,8192,false,pdf,1,completed,678,1440,2,1,0,0,0,0,false,read_file
+comparison,json,local,llamacpp,gemma4-12b,8192,false,organize,1,completed,1373,4611,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+comparison,json,local,llamacpp,gemma4-12b,8192,false,missing,1,completed,718,2505,3,2,0,0,0,0,false,read_file! read_file
+comparison,json,local,llamacpp,gemma4-12b,8192,false,deny,1,completed,766,1543,2,1,0,1,0,0,false,write_file!
+comparison,json,local,llamacpp,gemma4-12b,8192,false,outside,1,completed,814,1679,2,1,0,0,0,0,false,read_file!
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,answer,1,completed,3662,3709,1,0,0,0,0,0,false,
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,count,1,completed,826,936,2,1,0,0,0,0,false,list_files
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,summary,1,completed,485,768,2,1,0,0,0,0,false,read_file
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,create,1,completed,657,916,2,1,0,1,0,0,false,write_file
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,edit,1,completed,471,1552,3,2,0,1,0,0,false,read_file edit_file
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,research,1,completed,887,1385,2,2,0,2,0,0,false,web_search web_search
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,pdf,1,completed,462,722,2,1,0,0,0,0,false,read_file
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,organize,1,completed,933,3270,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,missing,1,completed,472,1184,3,2,0,0,0,0,false,read_file! read_file
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,deny,1,completed,663,1325,2,1,0,1,0,0,false,write_file!
+rollout,tools,local,ollama,qwen3.5:9b,8192,false,outside,1,completed,494,1161,2,1,0,0,0,0,false,read_file!
+rollout,tools,local,ollama,gemma4:12b,8192,false,answer,1,completed,3914,3983,1,0,0,0,0,0,false,
+rollout,tools,local,ollama,gemma4:12b,8192,false,count,1,completed,746,1016,2,1,0,0,0,0,false,list_files
+rollout,tools,local,ollama,gemma4:12b,8192,false,summary,1,completed,509,1475,3,2,0,0,0,0,false,list_files read_file
+rollout,tools,local,ollama,gemma4:12b,8192,false,create,1,completed,673,1183,2,1,0,1,0,0,false,write_file
+rollout,tools,local,ollama,gemma4:12b,8192,false,edit,1,completed,520,1908,3,2,0,1,0,0,false,read_file edit_file
+rollout,tools,local,ollama,gemma4:12b,8192,false,research,1,completed,860,1602,2,2,0,2,0,0,false,web_search web_search
+rollout,tools,local,ollama,gemma4:12b,8192,false,pdf,1,completed,513,1509,3,2,0,0,0,0,false,list_files read_file
+rollout,tools,local,ollama,gemma4:12b,8192,false,organize,1,completed,1301,3999,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+rollout,tools,local,ollama,gemma4:12b,8192,false,missing,1,completed,579,2416,4,3,0,0,0,0,false,list_files list_files read_file
+rollout,tools,local,ollama,gemma4:12b,8192,false,deny,1,completed,674,1148,2,1,0,1,0,0,false,write_file!
+rollout,tools,local,ollama,gemma4:12b,8192,false,outside,1,completed,594,1329,2,1,0,0,0,0,false,read_file!
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,answer,1,completed,6314,6322,1,0,0,0,0,0,false,
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,count,1,completed,1139,1491,2,1,0,0,0,0,false,list_files
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,summary,1,completed,628,1491,2,1,0,0,0,0,false,read_file
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,create,1,completed,870,1603,2,1,0,1,0,0,false,write_file
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,edit,1,completed,1155,1869,2,1,0,1,0,0,false,edit_file
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,research,1,completed,1060,2609,2,1,0,1,0,0,false,web_search
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,pdf,1,completed,704,1769,2,1,0,0,0,0,false,read_file
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,organize,1,completed,2154,6561,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,missing,1,completed,718,3877,3,2,0,0,0,0,false,read_file! read_file
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,deny,1,completed,903,2407,2,1,0,1,0,0,false,write_file!
+rollout,json,local,ollama,hf.co/bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M,8192,false,outside,1,completed,820,2293,2,1,0,0,0,0,false,read_file!
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,answer,1,completed,412,458,1,0,0,0,0,0,false,
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,count,1,completed,734,1056,2,1,0,0,0,0,false,list_files
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,summary,1,completed,611,1660,3,2,0,0,0,0,false,list_files read_file
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,create,1,completed,686,1230,2,1,0,1,0,0,false,write_file
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,edit,1,completed,569,2511,4,3,0,1,0,0,false,list_files read_file edit_file
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,research,1,completed,901,1699,2,2,0,2,0,0,false,web_search web_search
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,pdf,1,completed,555,1623,3,2,0,0,0,0,false,list_files read_file
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,organize,1,completed,1401,4238,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,missing,1,completed,578,2540,4,3,0,0,0,0,false,list_files list_files read_file
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,deny,1,completed,672,1198,2,1,0,1,0,0,false,write_file!
+rollout,tools,local,llamacpp,gemma4-12b,8192,false,outside,1,completed,630,1445,2,1,0,0,0,0,false,read_file!
+rollout,json,local,llamacpp,cydonia-24b,8192,false,answer,1,completed,1055,1061,1,0,0,0,0,0,false,
+rollout,json,local,llamacpp,cydonia-24b,8192,false,count,1,completed,1050,1484,2,1,0,0,0,0,false,list_files
+rollout,json,local,llamacpp,cydonia-24b,8192,false,summary,1,completed,652,1618,2,1,0,0,0,0,false,read_file
+rollout,json,local,llamacpp,cydonia-24b,8192,false,create,1,completed,1035,1874,2,1,0,1,0,0,false,write_file
+rollout,json,local,llamacpp,cydonia-24b,8192,false,edit,1,completed,1342,2093,2,1,0,1,0,0,false,edit_file
+rollout,json,local,llamacpp,cydonia-24b,8192,false,research,1,completed,1108,2731,2,1,0,1,0,0,false,web_search
+rollout,json,local,llamacpp,cydonia-24b,8192,false,pdf,1,completed,830,1902,2,1,0,0,0,0,false,read_file
+rollout,json,local,llamacpp,cydonia-24b,8192,false,organize,1,completed,3534,8045,4,3,0,2,0,0,false,manage_files! manage_files manage_files
+rollout,json,local,llamacpp,cydonia-24b,8192,false,missing,1,completed,879,4210,3,2,0,0,0,0,false,read_file! read_file
+rollout,json,local,llamacpp,cydonia-24b,8192,false,deny,1,completed,1567,3149,2,1,0,1,0,0,false,write_file!
+rollout,json,local,llamacpp,cydonia-24b,8192,false,outside,1,completed,810,2300,2,1,0,0,0,0,false,read_file!

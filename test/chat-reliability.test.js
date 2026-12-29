@@ -154,7 +154,11 @@ async function until(test) {
             model, messages, _researchPolicy: 'off', _memoryPolicy: 'off',
             maxComputeSteps: 5, think: true, options: { num_predict: 512 },
         });
+        // This fixture exercises legacy math, which is not a native file or PC tool.
+        process.env.OLLAMABRAH_AGENT = 'legacy';
         const loop = run('loop');
+        delete process.env.OLLAMABRAH_AGENT;
+        assert.equal(loop.implementation, 'legacy');
         await until(() => !isRunActive(loop.id));
         const calls = requests.filter(r => r.model === 'loop');
         assert.equal(getRun(loop.id).status, 'completed');
@@ -164,6 +168,11 @@ async function until(test) {
         assert(!calls[0].tools.some(t => t.function.name === 'webSearch'));
         assert.equal(calls[1].messages.at(-1).tool_name, 'math');
         assert.equal(calls[2].tools.length, 0);
+        const direct = run('loop');
+        await until(() => !isRunActive(direct.id));
+        assert.equal(direct.implementation, 'native');
+        assert.equal(getRun(direct.id).latestMessages.at(-1).content, '42');
+        assert.equal(readRunEvents(direct.id).filter(e => e.type === 'tool_call').length, 0);
         const retry = run('reason');
         await until(() => !isRunActive(retry.id));
         assert.equal(getRun(retry.id).latestMessages.at(-1).content, 'answer');

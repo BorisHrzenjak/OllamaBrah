@@ -14,11 +14,12 @@ const samples = path.join(root, 'samples');
 const workspace = seed(samples);
 const file = name => path.join(workspace, name);
 Object.assign(process.env, {
-    OLLAMABRAH_AGENT: 'native', OLLAMABRAH_AGENT_FORMAT: '', USER_DATA_PATH: path.join(root, 'profile'),
+    OLLAMABRAH_AGENT_FORMAT: '', USER_DATA_PATH: path.join(root, 'profile'),
     MEMORY_DIR: path.join(root, 'memory'), SKILLS_DIR: path.join(root, 'skills'),
     LLAMACPP_MODELS_DIR: path.join(root, 'models'), LLAMACPP_CTX_SIZE: '8192',
     AGENT_ALLOWED_DIRS: workspace, TAVILY_API_KEY: '', EXA_API_KEY: '', AGENT_AUTO_RESUME_INTERRUPTED_RUNS: '0',
 });
+delete process.env.OLLAMABRAH_AGENT;
 
 const requests = [];
 let responses = [];
@@ -84,7 +85,9 @@ async function exercise() {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     process.env.OLLAMA_API_BASE_URL = 'http://127.0.0.1:' + server.address().port;
     process.env.LLAMACPP_PORT = String(server.address().port);
-    const { handleAgentRunResume } = require('../proxy/llm');
+    const { handleAgentRunResume, handleAgentChat } = require('../proxy/llm');
+    const format = require('../proxy/agent/structured');
+    format.bindStore(new Map());
     const manager = require('../proxy/agent-run-manager');
     const { readRunEvents, updateRun } = require('../proxy/agent-runs');
     const { fitContext } = require('../proxy/agent/loop');
@@ -118,6 +121,39 @@ async function exercise() {
                 _researchPolicy: 'auto', _memoryPolicy: 'inject_and_extract', _skillHint: 'unused hint', ...extra,
             }).id;
         };
+
+        const descriptor = { model: 'new.model:1.0', backend };
+        if (cpp) {
+            const gguf = { ...descriptor, _path: 'models/a.gguf' };
+            assert(format.preference(gguf, true).enabled);
+            assert(!format.preference({ ...gguf, _path: 'other/a.gguf' }).enabled);
+            assert(!format.preference(gguf, false).enabled);
+        }
+        assert.equal(format.preference(descriptor).enabled, false);
+        format.preference(descriptor, true);
+        assert.equal(format.preference({ ...descriptor, backend: cpp ? 'ollama' : 'llamacpp' }).enabled, false);
+        assert.equal(format.preference({ ...descriptor, model: 'new.model:2', _path: 'models/b.gguf' }).enabled, false);
+        const selected = start([{ content: '{"answer":"One"}' }], descriptor);
+        format.preference(descriptor, false);
+        assert.equal((await finish(selected)).requestBody.structuredTools, true);
+        assert(cpp ? requests[0].response_format : requests[0].format);
+        const standard = start([answer], descriptor);
+        assert.equal((await finish(standard)).requestBody.structuredTools, false);
+        assert(requests[0].tools.length);
+
+        const stream = new PassThrough();
+        stream.setHeader = () => {};
+        responses.push(answer);
+        requests.length = 0;
+        const prior = new Set(manager.listRuns().map(r => r.id));
+        handleAgentChat({ body: { backend, model: 'qwen3:fixture', options: { num_ctx: 8192 },
+            messages: [{ role: 'user', content: 'Answer directly.' }] } }, stream);
+        const current = manager.listRuns().filter(r => !prior.has(r.id));
+        assert.equal(current.length, 1);
+        assert.equal((await finish(current[0].id)).implementation, 'native');
+        assert.equal(requests.length, 1);
+        assert.match(stream.read().toString(), /Finished/);
+        console.log('PASS saved formats, standard default and single durable chat endpoint', backend);
 
         const target = backend + '.txt';
         const id = start([{ calls: [write(target, 'café'), read(target)] }, answer]);
@@ -345,7 +381,7 @@ async function exercise() {
         assert.equal(fs.readFileSync(file(target), 'utf8'), 'newer');
         const legacy = start([answer], { _researchPolicy: 'off', _memoryPolicy: 'off', _skillHint: '' });
         assert.equal((await finish(legacy)).implementation, 'legacy');
-        process.env.OLLAMABRAH_AGENT = 'native';
+        delete process.env.OLLAMABRAH_AGENT;
         updateRun(legacy, { implementation: undefined, status: 'interrupted', canResume: true });
         responses.push(answer);
         resume(legacy, { extendBudgetBy: 1 });

@@ -24,7 +24,7 @@ Give the selected local model a small set of actions it can combine to solve eve
 - Preserve the existing Chat / Agent switch and conversation surface. Show authorized folders, web access, permission preset, compact activity, approval requests, results and Stop. Keep diagnostics and advanced settings out of ordinary answers.
 - Use one execution budget per task. Start by testing 20 model calls, then tune against measured results. Expose continuation when appropriate. Keep model parameters, thinking controls, cancellation and timeout handling.
 - Let the model choose available actions. Do not use a keyword router that excludes otherwise authorized tools. Enable capabilities through settings and actual availability. No automatic pre-search followed by a second agent search.
-- Keep new Agent behavior selectable internally until the comparison is complete. Do not change the default or delete old runs to simplify a prototype. Version and README changes follow [project rules](AGENTS.md) when a feature or significant change lands.
+- Following the [M5 comparison](#m5-rollout-results) and guided migration review, new tasks use native Agent. Keep `OLLAMABRAH_AGENT=legacy` for rollback and preserve the original implementation on resume. Version and README changes follow [project rules](AGENTS.md) when a feature or significant change lands.
 
 ### Git and build approval
 
@@ -185,10 +185,10 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 
 #### Repeating the M1 comparison
 
-- The [preview](README.md) selects the native loop at run creation with `OLLAMABRAH_AGENT=native`. Keep legacy as the default. Run `npm run test:native` for [adapter and safety checks](test/native-agent.test.js).
+- M1 used `OLLAMABRAH_AGENT=native` to select the preview. From M5 onward native is the default. Run `npm run test:native` for [adapter and safety checks](test/native-agent.test.js).
 - Run `npm run test:comparison` and `npm run test:comparison -- llamacpp`. For real models replace `test:baseline` with `test:comparison` in the [M0 procedure](#repeating-the-baseline). Keep the same inputs, model settings and mocked web. The native limit is 20 model calls including retries. Count web approvals separately from writes when interpreting the prompt totals.
 - Compare [M0](test/baseline/results.csv) and [M1](test/baseline/native-results.csv) by task ID. Exclude PDF and organize until M2. Simulations include eight fault cases. Edit and restart use full-file replacement in M1. A complete unfiltered root listing can prove absence before a fallback read. Reject partial listings, missing fallback evidence and unsupported claims.
-- [Observed results](PROGRESS.md#matched-comparison) include a research regression with Cydonia on both backends. It issued no tool calls. Keep the migration criterion open.
+- [Observed results](PROGRESS.md#matched-comparison) include a research regression with Cydonia on both backends. It issued no standard tool calls. See the [M5 rollout](#m5-rollout-results) for the separately configured JSON results.
 - Close OllamaBrah and run `npm run test:electron -- --review-native`. This opens a temporary profile with a simulated model. Check the answer `42` and the summary of Orion, Ada and 14 May. Choose **Allow once** for `result.txt`, **Deny** for `denied.txt` and **Stop** on the final waiting prompt. Before closing, check the printed workspace for exactly five bytes spelling `ORBIT`, no denied file and unchanged inputs. The automated `--native` mode is separate from this review.
 
 ### M2 — Files, documents and research
@@ -275,13 +275,14 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [x] M5.1 Repeat the M0 matrix with matched models and settings. Investigate regressions, tune context and execution limits from evidence, and separate unavailable checks from failures.
 - [x] M5.2 Verify migration on a disposable copy of representative old data. Keep historical runs readable and prevent automatic resumption of partially completed actions.
 - [x] M5.3a Exercise the candidate default and rollback on a copied profile in separate source Electron processes.
-- [ ] M5.3b Once validated, switch the default and retire duplicate agent loops, unused approval paths and obsolete renderer controls without removing shared Chat helpers. Preserve historical access and rollback.
+- [x] M5.3b Switch new tasks to native after validation. Retire the duplicate loop, duplicate permission submission and obsolete controls from the native flow. Preserve historical access, rollback and shared Chat helpers.
 - [x] M5.4a Update version and user documentation for current behavior under [project rules](AGENTS.md). Run applicable Node and source Electron checks. Document real prerequisites and unsupported capabilities.
-- [ ] M5.4b Refresh documentation and rerun checks after switchover. Once implementation is complete and the user [approves a build](#git-and-build-approval), build and test the Windows package.
+- [x] M5.4b Refresh documentation and rerun source checks after switchover.
+- [ ] M5.4c Once implementation is complete and the user [approves a build](#git-and-build-approval), build and test the Windows package.
 
 **Acceptance**
 
-- [ ] Shared task success meets or exceeds baseline on the tested local configurations, with no unauthorized changes. Compare time, model calls and approval friction. Document outstanding limitations.
+- [x] Shared task success meets or exceeds baseline on the [tested rollout configurations](#m5-rollout-results), with no unauthorized changes. Compare time, model calls and approval friction. Document outstanding limitations. Cydonia requires explicit Structured JSON on both backends.
 - [x] History, settings, Chat and new tasks survive upgrade and restart. Rollback has been exercised without losing conversations or replaying operations. Evidence covers source Electron with simulated inference only.
 - [ ] Manual review confirms a clean Windows install, offline file work, both real backends, optional web access, missing optional runtimes, interruption and app shutdown. A simulated Electron test alone cannot confirm these.
 - [ ] Reconcile the checklist and handoff with observed results. If a release is separately requested, verify the installer is attached to the GitHub release.
@@ -309,14 +310,30 @@ Use the same isolation and scoring. Force the specified faults with scripted str
 - [Additional results](test/baseline/structured-results.csv) use the same local Cydonia weights and tasks with `OLLAMABRAH_AGENT_FORMAT=json`. The [adapter](proxy/agent/structured.js) requests one complete answer or tool request via Ollama `format` or llama.cpp `response_format`. This changes the inference protocol, so keep these scores separate from the matched comparison. Research uses local fixtures throughout.
 - Initial Ollama scored 10/11. Organization failed without file changes. Initial llama.cpp stopped after 4/5 passes. A fixture-approved edit of `status.txt` joined two lines. Independent byte checks caught the error and a diagnostic retry reproduced it. Preserve this failed observation. No user files were involved.
 - Clarified instructions to inspect files, preserve surrounding text, create missing parents and check results. Revised and repeat runs each scored 11/11 on both backends with zero mismatches, unintended changes or unexpected network attempts. Each used 24 model calls, 13 tool calls and six approvals. Ollama took 31.47 and 29.94 seconds, llama.cpp 30.70 and 29.60 seconds.
-- Keep ordinary tool calls as the preview default. The opt-in format requires schema support and buffers the answer until complete. The original Cydonia regression keeps the matched acceptance check open.
+- Keep ordinary tool calls as the default for new models. The opt-in format requires schema support and buffers the answer until complete. Cydonia still regresses with standard tools.
+
+#### M5 rollout results
+
+The [rollout measurements](test/baseline/rollout-results.csv) use the M0 task IDs, weights, model settings and simulated research sources. The format is a new application setting. The table specifies which protocol was tested for each model. Standard-only results remain in the [original comparison](#m5-matched-comparison). All 55 rollout cases matched the expected files and sources, with zero unintended changes or unexpected network attempts. Both native simulations passed 19/19.
+
+| Backend and model | Selected format | M0 → rollout | Seconds | Model calls | Tool calls | Approvals |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ollama Qwen 3.5 9B | Standard | 10 → 11 / 11 | 35.63 → 16.93 | 28 → 25 | 18 → 15 | 11 → 7 |
+| Ollama Gemma 4 12B | Standard | 10 → 11 / 11 | 53.54 → 21.57 | 32 → 28 | 21 → 18 | 10 → 7 |
+| Ollama Cydonia 24B | JSON | 3 → 11 / 11 | 86.88 → 32.29 | 11 → 24 | 0 → 13 | 0 → 6 |
+| llama.cpp Gemma 4 12B | Standard | 10 → 11 / 11 | 39.16 → 19.66 | 32 → 29 | 21 → 19 | 10 → 7 |
+| llama.cpp Cydonia 24B | JSON | 2 → 11 / 11 | 59.40 → 30.47 | 11 → 24 | 0 → 13 | 0 → 6 |
+
+- In separate JSON trials, Gemma passed 11/11 on both backends. Ollama Qwen passed 10/11 and left the organization task unchanged. Cydonia now requests actual actions, accounting for its additional calls and approvals. Do not infer universal support from these results.
+- Settings → Agent Mode saves a choice by backend and model or GGUF path. Keep the format fixed for the lifetime of the task. Avoid model-name routing and silent format changes. Repeat using the [handoff commands](PROGRESS.md#rollout-validation).
+- [Routing](proxy/llm.js) now has one durable entry point for `/api/agent/chat`. The renderer shares one permission submission path. Legacy plan and folder permissions remain available only where needed for the previous runner. Desktop decisions still use IPC. Older runs without an implementation remain legacy.
 
 #### M5 migration review
 
 - [Source migration test](test/migration.test.js) seeded synthetic legacy data and ran a copy through native, legacy and native again with simulated inference. Settings, SQLite, conversation history, saved runs, Chat and new tasks survived. The original profile stayed byte-identical. An interrupted append ran only once, obsolete prompts stayed inactive and explicit legacy continuation dropped stale permissions.
 - The user confirmed that all three windows opened and all checks passed with the guided source test in `0efe0f1`. This confirms the manual source migration and rollback review. M5 as a whole remains in progress.
-- Only a live interaction may request approval. Ignore the old startup auto-resume switch. Preserve historical runs and keep the existing default while the matched comparison remains open.
-- Close OllamaBrah and run `npm run test:migration -- --review`. Only setup runs hidden. Confirm that the native, rollback and return windows appear in sequence and follow the [guided check](README.md) before considering switchover. Source testing does not verify an installer, live web access or real backend use in the packaged app.
+- Only a live interaction may request approval. Ignore the old startup auto-resume switch. Preserve historical runs. The post-switch automated test exercises the actual default, saves a model setting through the UI and verifies that it survives rollback and restart without affecting Chat.
+- To repeat, close OllamaBrah and run `npm run test:migration -- --review`. Only setup runs hidden. Confirm that the native, rollback and return windows appear in sequence and follow the [guided check](README.md). Source testing does not verify an installer, live web access or real backend use in the packaged app.
 - Use the test-only **Next** and **Finish review** buttons. They invoke normal window close. The launcher switches to the previous Agent and back automatically. Preserve the approved write throughout. The test checks both files before each visible phase passes and compares the entire workspace and original profile after each close. Exercise file Undo separately in the M2 tests.
 
 ## Later

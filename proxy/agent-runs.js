@@ -25,15 +25,19 @@ function getRunEventsPath(runId) {
     return path.join(getRunDir(runId), 'events.ndjson');
 }
 
+function nativeAgentEnabled() {
+    return process.env.OLLAMABRAH_AGENT !== 'legacy';
+}
+
 function createRun(body = {}) {
     const runId = generateRunId();
     const now = Date.now();
     // The local process selects new runs. Requests, replays and resumes cannot change it.
-    const native = process.env.OLLAMABRAH_AGENT === 'native';
+    const native = nativeAgentEnabled();
     if (native) {
         body = {
             ...body, autoResumeOnRestart: false, yoloMode: false,
-            structuredTools: process.env.OLLAMABRAH_AGENT_FORMAT === 'json',
+            structuredTools: require('./agent/structured').preference(body).enabled,
             nativeAccess: require('./agent/files').captureAccess(body),
             maxComputeSteps: Math.min(20, Math.max(1, parseInt(body.maxComputeSteps, 10) || 20)),
             sessionPermissionGrants: [], approvedPlans: [], permissionDecisions: [], filesTouched: [],
@@ -197,6 +201,7 @@ function recoverInterruptedRuns(reason = 'Run interrupted because the app stoppe
 
 module.exports = {
     ACTIVE_RUN_STATUSES,
+    nativeAgentEnabled,
     createRun,
     getRun,
     updateRun,

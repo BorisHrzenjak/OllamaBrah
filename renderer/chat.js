@@ -854,93 +854,55 @@ document.addEventListener('DOMContentLoaded', async () => {
         const btnRow = document.createElement('div');
         btnRow.className = 'agent-perm-buttons';
 
-        const allowBtn = document.createElement('button');
-        allowBtn.className = 'agent-perm-allow';
-        allowBtn.textContent = 'Allow once';
+        const buttons = [];
+        function addDecision(type, text, approved, scope) {
+            const button = document.createElement('button');
+            button.className = 'agent-perm-' + type;
+            button.textContent = text;
+            button.addEventListener('click', () => respond(approved, scope));
+            buttons.push(button);
+            btnRow.appendChild(button);
+        }
 
-        const sessionBtn = document.createElement('button');
-        sessionBtn.className = 'agent-perm-session';
-        sessionBtn.textContent = 'Allow session';
-
-        const denyBtn = document.createElement('button');
-        denyBtn.className = 'agent-perm-deny';
-        denyBtn.textContent = 'Deny';
-
-        if (isFileTool) {
-            const pathBtn = document.createElement('button');
-            pathBtn.className = 'agent-perm-path';
-            pathBtn.textContent = 'Allow folder';
-            btnRow.append(allowBtn, sessionBtn, pathBtn, denyBtn);
-
-            if (typeof lucide !== 'undefined') lucide.createIcons({ el: card });
-
-            const respond = async (approved, scope) => {
-                [allowBtn, sessionBtn, pathBtn, denyBtn].forEach(b => b.disabled = true);
-                clearInterval(countdownInterval);
-                try {
-                    await fetch(`${PROXY_BASE}/api/agent/permission`, {
+        const respond = async (approved, scope) => {
+            buttons.forEach(b => b.disabled = true);
+            clearInterval(countdownInterval);
+            try {
+                const response = chunk.desktop
+                    ? await window.electronAPI.workspace.decide(chunk.id, approved, chunk.args)
+                    : await fetch(`${PROXY_BASE}/api/agent/permission`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ id: chunk.id, approved, scope })
                     });
-                    const label = !approved ? '✗ Denied' : scope === 'session' ? '✓ Allowed (session)' : scope === 'path' ? '✓ Allowed (folder)' : '✓ Allowed';
-                    btnRow.innerHTML = `<span class="agent-perm-result">${label}</span>`;
+                if (chunk.desktop) approved = response.approved;
+                if (response.status === 404) {
+                    btnRow.textContent = 'This request is no longer pending.';
                     countdownEl.remove();
-                } catch (e) {
-                    console.warn('[Agent] Permission POST failed:', e);
-                    [allowBtn, sessionBtn, pathBtn, denyBtn].forEach(b => b.disabled = false);
-                    const errSpan = document.createElement('span');
-                    errSpan.className = 'agent-perm-result';
-                    errSpan.style.color = 'var(--error-text)';
-                    errSpan.textContent = '⚠ Request failed — try again';
-                    btnRow.appendChild(errSpan);
+                    return;
                 }
-            };
-            allowBtn.addEventListener('click', () => respond(true, 'once'));
-            sessionBtn.addEventListener('click', () => respond(true, 'session'));
-            pathBtn.addEventListener('click', () => respond(true, 'path'));
-            denyBtn.addEventListener('click', () => respond(false, 'once'));
-        } else {
-            if (chunk.onceOnly) btnRow.append(allowBtn, denyBtn);
-            else btnRow.append(allowBtn, sessionBtn, denyBtn);
+                if (!response.ok) throw new Error('Permission response rejected.');
+                const label = !approved ? '✗ Denied' : scope === 'session' ? '✓ Allowed (session)' : scope === 'path' ? '✓ Allowed (folder)' : '✓ Allowed';
+                btnRow.innerHTML = `<span class="agent-perm-result">${label}</span>`;
+                countdownEl.remove();
+            } catch (e) {
+                console.warn('[Agent] Permission POST failed:', e);
+                buttons.forEach(b => b.disabled = false);
+                const errSpan = document.createElement('span');
+                errSpan.className = 'agent-perm-result';
+                errSpan.style.color = 'var(--error-text)';
+                errSpan.textContent = '⚠ Request failed — try again';
+                btnRow.appendChild(errSpan);
+            }
+        };
 
-            if (typeof lucide !== 'undefined') lucide.createIcons({ el: card });
-
-            const respond = async (approved, scope) => {
-                [allowBtn, sessionBtn, denyBtn].forEach(b => b.disabled = true);
-                clearInterval(countdownInterval);
-                try {
-                    const response = chunk.desktop
-                        ? await window.electronAPI.workspace.decide(chunk.id, approved, chunk.args)
-                        : await fetch(`${PROXY_BASE}/api/agent/permission`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ id: chunk.id, approved, scope })
-                        });
-                    if (chunk.desktop) approved = response.approved;
-                    if (response.status === 404) {
-                        btnRow.textContent = 'This request is no longer pending.';
-                        countdownEl.remove();
-                        return;
-                    }
-                    if (!response.ok) throw new Error('Permission response rejected.');
-                    const label = !approved ? '✗ Denied' : scope === 'session' ? '✓ Allowed (session)' : '✓ Allowed';
-                    btnRow.innerHTML = `<span class="agent-perm-result">${label}</span>`;
-                    countdownEl.remove();
-                } catch (e) {
-                    console.warn('[Agent] Permission POST failed:', e);
-                    [allowBtn, sessionBtn, denyBtn].forEach(b => b.disabled = false);
-                    const errSpan = document.createElement('span');
-                    errSpan.className = 'agent-perm-result';
-                    errSpan.style.color = 'var(--error-text)';
-                    errSpan.textContent = '⚠ Request failed — try again';
-                    btnRow.appendChild(errSpan);
-                }
-            };
-            allowBtn.addEventListener('click', () => respond(true, 'once'));
-            sessionBtn.addEventListener('click', () => respond(true, 'session'));
-            denyBtn.addEventListener('click', () => respond(false, 'once'));
+        addDecision('allow', 'Allow once', true, 'once');
+        if (!chunk.onceOnly) {
+            addDecision('session', 'Allow session', true, 'session');
+            if (isFileTool) addDecision('path', 'Allow folder', true, 'path');
         }
+        addDecision('deny', 'Deny', false, 'once');
+        if (typeof lucide !== 'undefined') lucide.createIcons({ el: card });
 
         card.appendChild(btnRow);
 
@@ -6323,8 +6285,39 @@ document.addEventListener('DOMContentLoaded', async () => {
         toggleSection('paramSectionToggle', 'paramSectionBody');
     }
 
+    // A format belongs to one backend and model. Never change an active run.
+    async function loadAgentToolFormat() {
+        if (document.getElementById('nativeSettings').hidden) return;
+        const select = document.getElementById('agentToolFormat');
+        const help = document.getElementById('agentFormatHelp');
+        const { name, _backend, _path } = getCurrentModelDescriptor();
+        const model = { backend: _backend, model: name, _path };
+        document.getElementById('agentFormatModel').textContent =
+            name ? name + ' (' + (_backend === 'llamacpp' ? 'llama.cpp' : 'Ollama') + ')' : 'this model';
+        select.disabled = true;
+        help.textContent = name ? '' : 'Select a model first.';
+        if (!name) return;
+        async function sync(enabled) {
+            select.disabled = true;
+            try {
+                const state = await window.electronAPI.workspace.toolFormat(model, enabled);
+                if (select.onchange !== change) return;
+                select.value = state.enabled ? 'json' : 'tools';
+                select.disabled = state.locked;
+                help.textContent = state.locked ? 'The launch setting forces JSON for all models.'
+                    : 'Saved automatically for new Agent tasks. Try JSON if the model describes actions without using tools. Requires JSON schema support.';
+            } catch (error) {
+                if (select.onchange === change) help.textContent = 'Could not access the saved format. ' + error.message;
+            }
+        }
+        const change = () => sync(select.value === 'json');
+        select.onchange = change;
+        await sync();
+    }
+
     // Settings modal functions
     function openSettingsModal() {
+        loadAgentToolFormat();
         // Refresh memory count every time modal opens
         loadMemoryStatus();
 
@@ -7782,42 +7775,37 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             // --- Agent Mode Branch ---
             if (isAgentRequest) {
-                const configuredMaxSteps = Number.isInteger(agentConfig?.maxSteps) && agentConfig.maxSteps > 0
-                    ? agentConfig.maxSteps : 15;
-                const configuredMaxComputeSteps = Number.isInteger(agentConfig?.maxComputeSteps) && agentConfig.maxComputeSteps > 0
-                    ? agentConfig.maxComputeSteps : 120;
-                const researchPolicy = activeResearchMode;
-                const memoryPolicy = activeMemoryMode;
                 const agentBody = {
                     messages: apiMessages,
                     conversationId: activeConvId,
                     model: currentModelName,
                     backend: currentModelBackend,
-                    maxSteps: configuredMaxSteps,
-                    maxComputeSteps: configuredMaxComputeSteps,
-                    executionPolicy: agentConfig?.executionPolicy || 'run_until_blocked',
                     modelTimeouts: agentConfig?.modelTimeouts || null,
-                    autoResumeOnRestart: false,
                     workspaceRoot: agentWorkspaceRoot || null,
-                    yoloMode: agentYoloMode === true,
-                    _researchPolicy: researchPolicy,
-                    _memoryPolicy: memoryPolicy,
-                    _skillsPolicy: pendingSkillName ? 'manual' : getActiveSkillsPolicy()
+                    _researchPolicy: activeResearchMode
                 };
                 if (requestBody._path) agentBody._path = requestBody._path;
                 if (requestBody.options) agentBody.options = requestBody.options;
                 if (requestBody.think !== undefined) agentBody.think = requestBody.think;
-                if (researchPolicy === 'web') agentBody._webSearch = true;
-                if (researchPolicy === 'deep') agentBody._deepResearch = true;
-                if (memoryPolicy !== 'off') agentBody._memory = true;
-                if (memoryPolicy === 'inject_and_extract') agentBody._memoryAutoExtract = true;
-                if (lastUserMsg && detectMemorySaveIntent(lastUserMsg.content || '')) {
-                    agentBody._saveToMemory = lastUserMsg.content;
+                if (!document.body.classList.contains('native-agent')) {
+                    agentBody.maxSteps = agentConfig?.maxSteps || 15;
+                    agentBody.maxComputeSteps = agentConfig?.maxComputeSteps || 120;
+                    agentBody.executionPolicy = agentConfig?.executionPolicy || 'run_until_blocked';
+                    agentBody.yoloMode = agentYoloMode === true;
+                    agentBody._memoryPolicy = activeMemoryMode;
+                    agentBody._skillsPolicy = pendingSkillName ? 'manual' : getActiveSkillsPolicy();
+                    if (activeResearchMode === 'web') agentBody._webSearch = true;
+                    if (activeResearchMode === 'deep') agentBody._deepResearch = true;
+                    if (activeMemoryMode !== 'off') agentBody._memory = true;
+                    if (activeMemoryMode === 'inject_and_extract') agentBody._memoryAutoExtract = true;
+                    if (lastUserMsg && detectMemorySaveIntent(lastUserMsg.content || '')) {
+                        agentBody._saveToMemory = lastUserMsg.content;
+                    }
+                    if (pendingSkillName) {
+                        agentBody._skillHint = `Use the ${pendingSkillName} skill — call loadSkill("${pendingSkillName}") first to get the full instructions, then proceed.`;
+                    }
                 }
-                if (pendingSkillName) {
-                    agentBody._skillHint = `Use the ${pendingSkillName} skill — call loadSkill("${pendingSkillName}") first to get the full instructions, then proceed.`;
-                    pendingSkillName = null;
-                }
+                pendingSkillName = null;
                 const runResponse = await fetch(`${PROXY_BASE}/api/agent/runs`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -7899,7 +7887,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
 
                 // Auto-extract memories from agent exchange (fire-and-forget)
-                if (agentFinalState === 'completed' && memoryPolicy === 'inject_and_extract' && lastUserMsg && finalText) {
+                if (agentFinalState === 'completed' && activeMemoryMode === 'inject_and_extract' && lastUserMsg && finalText) {
                     triggerMemoryExtraction(lastUserMsg.content, finalText, requestModel, requestBackend, activeConvId);
                 }
 

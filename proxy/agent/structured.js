@@ -1,5 +1,26 @@
 'use strict';
 
+// Only the desktop settings handler writes this choice. Keep model names and
+// GGUF paths as data, never dotted Electron-store keys.
+let preferences;
+function bindStore(store) { preferences = store; }
+
+function preference({ backend = 'ollama', model, _path }, enabled) {
+    const forced = process.env.OLLAMABRAH_AGENT_FORMAT === 'json';
+    const identity = backend === 'llamacpp' && _path || model;
+    if (forced || !preferences || !['ollama', 'llamacpp'].includes(backend) ||
+        typeof identity !== 'string' || !identity) return { enabled: forced, locked: true };
+    const key = JSON.stringify([backend, identity]);
+    const saved = preferences.get('agentJsonModels');
+    const models = new Set(Array.isArray(saved) ? saved : []);
+    if (typeof enabled === 'boolean') {
+        if (enabled) models.add(key);
+        else models.delete(key);
+        preferences.set('agentJsonModels', [...models]);
+    }
+    return { enabled: models.has(key), locked: false };
+}
+
 // Optional provider schema for models whose chat template cannot represent
 // native tool calls. Keep the saved provider pairs intact for context fitting.
 function prepare(request, cpp) {
@@ -45,4 +66,4 @@ function decode(raw, details, tools, step) {
     return { calls: [{ id: 'step_' + step, name: value.tool, args: value.arguments }], content: '' };
 }
 
-module.exports = { prepare, decode };
+module.exports = { prepare, decode, bindStore, preference };

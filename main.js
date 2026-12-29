@@ -375,6 +375,7 @@ async function startProxy() {
         require('./proxy/server.js');
         // Read the current desktop selection even on resume. Load after proxy environment setup.
         require('./proxy/agent/files').bindSelection(desktopSelection);
+        require('./proxy/agent/structured').bindStore(store);
         try { await require('./proxy/agent/execution').cleanInterruptedScripts(); }
         catch (error) { console.warn('[main] Could not clean interrupted scripts:', error.message); }
         const buildInfo = await waitForMatchingProxy();
@@ -715,12 +716,18 @@ function registerIpcHandlers() {
         return result.canceled ? null : result.filePaths[0];
     });
 
+    const { nativeAgentEnabled } = require('./proxy/agent-runs');
     function checkDesktopSender(event) {
-        if (process.env.OLLAMABRAH_AGENT !== 'native' || event.senderFrame !== win?.webContents.mainFrame ||
+        if (!nativeAgentEnabled() || event.senderFrame !== win?.webContents.mainFrame ||
             require('node:url').fileURLToPath(event.senderFrame.url) !== path.join(__dirname, 'renderer', 'chat.html')) {
             throw new Error('Desktop tools require the native conversation window.');
         }
     }
+
+    ipcMain.handle('workspace:tool-format', (event, model, enabled) => {
+        checkDesktopSender(event);
+        return require('./proxy/agent/structured').preference(model, enabled);
+    });
 
     ipcMain.handle('workspace:capability', async (event, name, enabled) => {
         checkDesktopSender(event);
@@ -753,7 +760,7 @@ function registerIpcHandlers() {
     // Resolve only actual output events. Neither message text nor a path from
     // the renderer is authority to launch a file or open Explorer.
     ipcMain.handle('workspace:artifact', async (_event, runId, index, action) => {
-        if (process.env.OLLAMABRAH_AGENT !== 'native' || typeof runId !== 'string' ||
+        if (!nativeAgentEnabled() || typeof runId !== 'string' ||
             !/^run_[a-z0-9]+_[a-z0-9]+$/.test(runId) || !Number.isSafeInteger(index) || index < 0 ||
             !['open', 'show'].includes(action)) throw new Error('Invalid artifact request.');
         const { getRun, readRunEvents } = require('./proxy/agent-runs');
@@ -773,7 +780,7 @@ function registerIpcHandlers() {
     });
 
     ipcMain.handle('workspace:native', async (_event, action, undoId) => {
-        if (process.env.OLLAMABRAH_AGENT !== 'native') return null;
+        if (!nativeAgentEnabled()) return null;
         const { latestUndo, undo } = require('./proxy/agent/changes');
         const { workspace } = desktopSelection();
         const { accessFor, captureAccess, workspaceRoot } = require('./proxy/agent/files');

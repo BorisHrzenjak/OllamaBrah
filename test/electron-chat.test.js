@@ -366,8 +366,9 @@ async function exercise(win) {
     const selector = '.agent-run-item[data-run-id="' + paused.agentRunId + '"]';
     await until(() => js('!!document.querySelector(' + JSON.stringify(selector) + ')'), 'reloaded agent history');
     await js('document.querySelector(' + JSON.stringify(selector) + ').click()');
-    await until(() => js("!!document.querySelector('.agent-continue-btn')"), 'resume controls');
-    await js("document.querySelector('.agent-continue-btn').click()");
+    const resume = process.argv.includes('--legacy') ? '.agent-continue-btn' : '.message-text-content > button.native-action';
+    await until(() => js('!!document.querySelector(' + JSON.stringify(resume) + ')'), 'resume controls');
+    await js('document.querySelector(' + JSON.stringify(resume) + ').click()');
     await until(async () => (await conversation()).messages.at(-1).metadata.agentRunState === 'completed' && await ready(), 'saved agent result');
     assert.equal((await conversation()).messages.at(-1).content, 'Hello **world** ✓');
     console.log('PASS bounded empty retry, history replay and durable agent resume after reload');
@@ -612,11 +613,13 @@ probe.listen(3456, '127.0.0.1', () => probe.close(() => backend.listen(0, '127.0
     const url = 'http://127.0.0.1:' + backend.address().port;
     Object.assign(process.env, {
         OLLAMABRAH_USER_DATA_DIR: home, OLLAMA_API_BASE_URL: url,
-        OLLAMABRAH_AGENT: migration ? migration.implementation : native ? 'native' : 'legacy',
         OLLAMABRAH_AGENT_FORMAT: '',
         ...((baseline || migration) && { AGENT_ALLOWED_DIRS: workspace, TAVILY_API_KEY: '', EXA_API_KEY: '' }),
         AGENT_AUTO_RESUME_INTERRUPTED_RUNS: migration ? '1' : '0', LLAMACPP_MODELS_DIR: path.join(home, 'models')
     });
+    // Test the production default unless explicitly exercising legacy rollback.
+    if (migration ? migration.implementation === 'legacy' : (baseline && !native) || process.argv.includes('--legacy')) process.env.OLLAMABRAH_AGENT = 'legacy';
+    else delete process.env.OLLAMABRAH_AGENT;
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
         ...(restart && JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8'))),
         ...(baseline && { agentWorkspaceRoot: workspace }),
