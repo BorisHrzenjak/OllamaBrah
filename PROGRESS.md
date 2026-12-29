@@ -13,7 +13,11 @@ The plan owns all milestone checkboxes. Older harness and reliability notes are 
 
 ## Next action
 
-Wait for the owner’s next task on `main`. Preserve unrelated Remotion, worktree and historical files. Future releases need separate approval.
+During the next authorized release, compare the live body with the committed notes and verify the installer. Preserve unrelated Remotion, worktree and historical files.
+
+## Release workflow
+
+The [notes fix](plan.md#release-workflow-maintenance) is for future tags. Parsed the YAML with `js-yaml` and ran only the notes step in PowerShell. Output matched the corrected v1.28.0 body from `gh api`. Mismatched tags and missing, whitespace-only and empty files were rejected. No release or installer build requested.
 
 ## Independent QA handoff
 

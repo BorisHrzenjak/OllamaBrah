@@ -226,14 +226,17 @@ Produces a Windows installer in `/dist`.
 
 **Publish a release (maintainers)**
 
-After approval, use the reviewed release commit on `main`. The [release workflow](.github/workflows/release.yml) uses the annotated tag message as the release notes. Pushing the tag triggers a Windows build and publication.
+Commit `releases/v<version>.md` alongside the matching `package.json` version on `main`. Use [v1.28.0](releases/v1.28.0.md) as an example. Write the body only. The [release workflow](.github/workflows/release.yml) adds the **What's New** heading and the **Installation** section with the Windows installer name.
+
+After release approval, run the following from the reviewed commit in Git Bash. Pushing a `v*` tag triggers the build and publication. The workflow reads the Markdown file from the tagged commit and stops before building if the tag differs from `v<version>` or the file is missing or blank.
 
 ```bash
-git tag -a --cleanup=whitespace v1.28.0 -F releases/v1.28.0.md
-git push origin v1.28.0
+tag="v$(node -p "require('./package.json').version")"
+git tag -a --cleanup=whitespace "$tag" -F "releases/$tag.md" &&
+  git push origin "refs/tags/$tag"
 ```
 
-Compare the published description with the prepared notes. If the workflow used the commit subject, restore the notes and retain the installation section. Verify that the GitHub release includes `Ollama-Brah-Setup-1.28.0.exe`, its blockmap and `latest.yml`.
+Compare the published description with the prepared notes. Verify that the GitHub release includes `Ollama-Brah-Setup-<version>.exe`, its blockmap and `latest.yml`.
 
 ---
 

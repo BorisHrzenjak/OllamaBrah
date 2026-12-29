@@ -392,6 +392,11 @@ The [rollout measurements](test/baseline/rollout-results.csv) use the M0 task ID
 - [x] Refreshed `origin/main` at `3c19982` and fast-forwarded `main` to the reviewed `feature/native-desktop-agent` commit `b418227`. Pushed `main` and the annotated `v1.28.0` tag atomically.
 - [x] [Release workflow 52593966675](https://github.com/BorisHrzenjak/OllamaBrah/actions/runs/52593966675) succeeded. Verified that the public [v1.28.0 release](https://github.com/BorisHrzenjak/OllamaBrah/releases/tag/v1.28.0) is marked latest and includes `Ollama-Brah-Setup-1.28.0.exe`, its blockmap and `latest.yml`. The published body contains the prepared notes after a direct correction.
 
+## Release workflow maintenance
+
+- [x] Following v1.28.0, use the committed `releases/v<version>.md` for publication. The [workflow](.github/workflows/release.yml) rejects mismatched tags and missing or blank notes before building. The tag-only trigger and Windows assets are unchanged.
+- [x] Local check of the actual PowerShell step reproduced the corrected v1.28.0 release body and rejected invalid inputs. Verify the live result during the next separately approved release.
+
 ## Later
 
 - C may combine Windows accessibility, vision, keyboard and mouse tools with observation after each action and an emergency stop.

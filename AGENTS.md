@@ -12,7 +12,7 @@
 
 6. **Every new GitHub release must include the Windows executable as a release asset** — a release is not complete unless the built `.exe` installer is attached on the GitHub release page, not just the tag or source archives.
 
-7. **Preserve Markdown headings in annotated release tags.** Use `git tag -a --cleanup=whitespace` with `-F` for prepared notes. Compare the tag contents with the notes before pushing. The default cleanup can strip heading lines as comments. Verify the published notes and uploaded installer after the workflow finishes.
+7. **Commit release notes before tagging.** The [workflow](.github/workflows/release.yml) reads `releases/v<version>.md` from the tagged commit and adds the What's New heading and Installation section. Require a matching tag and nonblank notes before building. Never substitute the commit message. Use `git tag -a --cleanup=whitespace` with `-F` to preserve Markdown headings in the annotation too. Compare the annotation with the file before pushing. Verify the published notes and uploaded installer afterward.
 
 ## Git, GitHub and build approvals
 

@@ -15,8 +15,38 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+
+      - name: Validate release tag and prepare notes
+        id: notes
+        shell: pwsh
+        run: |
+          $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          if ($env:GITHUB_REF_NAME -cne $tag) {
+            throw "Expected tag '$tag' for package.json, got '$env:GITHUB_REF_NAME'."
+          }
+
+          $source = "releases/$tag.md"
+          if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "Missing release notes. Commit $source before tagging."
+          }
+          $notes = Get-Content -LiteralPath $source -Raw -Encoding utf8
+          if ([string]::IsNullOrWhiteSpace($notes)) {
+            throw "Release notes in $source are empty."
+          }
+
+          $body = @(
+            "## What's New"
+            ""
+            $notes.TrimEnd("`r", "`n")
+            ""
+            "## Installation"
+            ""
+            ('- Download `Ollama-Brah-Setup-' + $version + '.exe` from the assets below.')
+          ) -join "`n"
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -LiteralPath $notesPath -Value $body -Encoding utf8
+          "path=$notesPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -24,50 +54,11 @@ jobs:
           node-version: 20
           cache: npm
 
-      - name: Validate tag matches package version
-        shell: pwsh
-        run: |
-          $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $tagVersion = "${env:GITHUB_REF_NAME}".TrimStart('v')
-
-          if ($packageVersion -ne $tagVersion) {
-            throw "Tag version '$tagVersion' does not match package.json version '$packageVersion'."
-          }
-
       - name: Install dependencies
         run: npm ci
 
       - name: Build Windows installer
         run: npm run build -- --publish never
-
-      - name: Prepare release notes
-        id: notes
-        shell: pwsh
-        run: |
-          $version = "${env:GITHUB_REF_NAME}".TrimStart('v')
-          $tagNotes = (git for-each-ref "refs/tags/$env:GITHUB_REF_NAME" --format='%(contents)') -join "`n"
-          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
-
-          if ([string]::IsNullOrWhiteSpace($tagNotes)) {
-            $body = @(
-              "## What's New"
-              "- Release $version for OllamaBrah."
-              ""
-              "## Installation"
-              ('- Download `Ollama-Brah-Setup-' + $version + '.exe` from the assets below.')
-            ) -join "`n"
-          } else {
-            $body = @(
-              "## What's New"
-              $tagNotes.Trim()
-              ""
-              "## Installation"
-              ('- Download `Ollama-Brah-Setup-' + $version + '.exe` from the assets below.')
-            ) -join "`n"
-          }
-
-          Set-Content -Path $notesPath -Value $body
-          "path=$notesPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
